@@ -4,7 +4,7 @@ Where the project stands, for an agent or the owner arriving cold. Read it
 after [AGENTS.md](AGENTS.md), then check `git log` and the tracker for
 anything newer than the date below.
 
-**Last reconciled: 2026-11-02.**
+**Last reconciled: 2026-12-26.**
 
 **Rules for this file:**
 - **Current state only.** When something changes, replace the old line; don't
@@ -126,16 +126,12 @@ anything newer than the date below.
 
 ## Next steps
 
-0. **Parked (owner, 2026-10-31; parked 2026-11-02)** until Hetoimasia, the
-   Synarchy rewrite in `~/work/hetoimasia`, is ready for assets. The owner
-   will then build all of its assets from scratch with this tool; Synarchy
-   keeps its current acolyte. Parking needed the guide to cover everything and
-   every issue to be resolved. The final guide review is
-   `docs/guide/2026-11-02T175628Z-d3b762e.md`, with no open findings. There
-   are no open issues or pull requests, and master CI is green at `d3b762e`.
-   - **Before parking:** #171 and #172; #43 (CUBICSPLINE tangents and
-     mesh-weight pointers, PR #175); and the guide's follow-ups #176
-     (pointer-driven root motion) and #177 (cubic accessor bounds).
+0. **Offline stacked sprites** ([plan](docs/stacked-sprite-export-proposal.md),
+   [proof](docs/stacked-sprite-proof.md), [review status](BACKLOG.md)).
+   The owner approved both input formats and offline voxelization here.
+   The two reference clips are an experiment. Stop at the pull request
+   for independent review. The owner judges playback before handoff.
+   The directional pipeline remains available.
    - **CUBICSPLINE supported range** (owner, 2026-11-01/02; design §Input
      contract): positions and bind offsets within 256 m, tangents and values
      within ±10 000, and scale within ±32, so 0.1 mm holds for models up to

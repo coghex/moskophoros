@@ -1,7 +1,8 @@
 # Offline stacked sprites for any game
 
-**Draft for owner and design review · 2026-12-26.** This replaces the November
-proposal and its single-scene review scope. No stacked command ships today.
+**Direction accepted, production plan under exploration · 2026-12-26.** This replaces the November
+proposal and its single-scene review scope. The [two-clip proof](stacked-sprite-proof.md)
+is experimental. No stacked command ships today.
 The [current design](design.md) and
 [vision](vision.md) continue to govern the directional renderer.
 
@@ -21,6 +22,12 @@ Status legend: `[ ]` unprocessed · `[#N]` linked to issue N · `[no-issue]` rev
 - [ ] STACK-1. Define addressed volumes and grid fitting
 - [ ] STACK-2. Round-trip material and normal atlases
 - [ ] STACK-3. Prove surface selection on synthetic geometry
+- [ ] STACK-4. Validate geometry query records
+- [ ] STACK-5. Capture binary glTF poses
+- [ ] STACK-6. Capture native poses
+- [ ] STACK-7. Capture attached geometry and events
+- [ ] STACK-8. Publish portable stacks and replay
+- [ ] STACK-9. Prove the two reference animations
 
 ## Epic contract
 
@@ -37,6 +44,24 @@ Owner, 2026-12-26. Move the reusable functionality into Moskophoros for any
 game. Widdershins calls it, packages the results and renders them. Inform
 Widdershins once the tool is available. This authorizes the direction. The
 interface and rollout below are proposals unless separately approved.
+
+### D-2. Model inputs
+
+Owner, 2026-12-26. Support both binary glTF and explicitly selected,
+self-contained Blender sources for offline stacks. Keep directional exports
+unchanged. Declare each attachment library separately.
+
+### D-3. Show the acolyte before contacting the consumer
+
+Owner, 2026-12-26. Prove the walk and equipped shovel swing first. Aim for
+byte identity with the current assets. Show any proposed improvement to the
+owner for judgment. No Widdershins discussion before presenting this proof.
+The first release must demonstrate both clips before the consumer handoff.
+
+### D-4. Blender geometry queries
+
+Owner, 2026-12-26. Permit Blender's bundled `mathutils` inside the existing
+worker for stacked geometry queries and transforms. Keep NumPy on the host.
 
 ## Verified current state
 
@@ -62,7 +87,9 @@ format conventions out of the tool, its defaults and tests.
 its stock inputs regenerated all ten runtime clips. All 40 staged files matched
 the checked-in files byte for byte. The eleventh bake is a preview idle. The
 separately shipped unarmed idle has its own recipe. This verifies the reference
-baker only. No candidate exporter or graphics comparison has run.
+baker only. A separate local feasibility probe reproduced all eight files for the two
+selected clips using the consumer palette and packaging rules. The native
+graphics comparison has yet to run.
 
 Reproduce from that Widdershins revision in a clean isolated checkout with
 the supported [Blender version](design.md#supported-blender-version),
@@ -89,6 +116,14 @@ for p in paths:
 assert receipt.hexdigest() == "159bd1777b49a430cdff1d6f3f3cdc28185607eb5b431603df53e3994eec7130"
 PY
 ```
+
+The reference runs geometry and voting in Blender's bundled Python 3.13.13
+and NumPy 2.3.4. Its host uses Python 3.14.8, NumPy 2.3.4 and Pillow 12.2.0.
+The feasibility probe keeps Blender geometry queries and runs the vote and
+packing in host Python 3.14.8 with the project lock (NumPy 2.5.3 and Pillow
+12.3.0). Compare decoded arrays first. Record exact file comparisons for the
+specific tested combinations only. Also run the same records through the
+reference and locked numeric libraries and report any vote differences.
 
 The comparison uses the stock runtime staging step, which drops preview-only
 fields. It excludes all later independent families. At a new reference revision
@@ -134,7 +169,7 @@ built from a small synthetic model and a reader independent of the exporter.
 
 ```sh
 moskophoros --capture-mode stacked --config latch.yaml latch.glb --output-dir build/latch
-moskophoros --settings-from build/latch/manifest.json latch.glb --output-dir build/replay
+moskophoros --capture-mode stacked --settings-from build/latch/manifest.json latch.glb --output-dir build/replay
 ```
 
 ```yaml
@@ -151,12 +186,55 @@ stacked:
     - {name: release, sample: 3}
 ```
 
-Start with one clip per output directory. A static object has one pose.
-Select stacked mode explicitly or by a compatible manifest. Retain the
-existing settings precedence, including project profiles. Reject explicitly
-set camera, image reduction, directional lighting, mirror or sheet options
-with their source. Ignore directional defaults. Existing commands retain their
-input rules, results, settings replay, error handling and bytes.
+For a native action, use the active scene, the named rig and action, and
+require a single compatible slot. The ordered mesh list excludes rig widgets.
+One declared library supplies a single unparented identity mesh in the named
+collection. Its grip and point properties reference child markers. The grip
+frame and socket frame must compare equal as Blender matrices in mount coordinates for this first proof.
+Reject misalignment instead of guessing a correction. The socket is a child
+of a bone-parented mount. The recipe names action properties for checking the
+event index, source frame and pivot-independent world point (0.00001 m
+Euclidean tolerance). A static scene uses clip `static`, one pose and no rig.
+
+```yaml
+version: 1
+capture_mode: stacked
+stacked:
+  clip: sweep
+  rig: Armature
+  meshes: [Body, Sleeve]
+  pivot_m: [0, 0, 0]
+  ground_m: 0
+  cell_m: [0.025, 0.025, 0.025]
+  playback: {loop: true, frames: 8, fps: 10}
+  atlas: {columns: 8}
+  attachment: {collection: Pointer, socket: MountSocket, grip: grip, point: tip}
+  events:
+    - name: touch
+      sample: 4
+      sample_property: touch_sample
+      frame_property: touch_frame
+      point_property: touch_xyz
+```
+
+```sh
+moskophoros --capture-mode stacked --config sweep.yaml --attachment pointer.blend rig.blend --output-dir build/sweep
+moskophoros --capture-mode stacked --settings-from build/sweep/manifest.json --attachment pointer.blend rig.blend --output-dir build/replay
+```
+
+Use one clip per directory and explicitly select `--capture-mode stacked`.
+For the proof require an explicit recipe or a stacked manifest. Ignore shipped
+directional defaults and the implicit global file. Refuse unrelated options,
+including `ground`, `model_yaw`, `root_motion`, directional styling and camera
+settings. Project layering, implicit mode detection, optional ramps and a
+general preview command are follow-ups. The proof uses separate consumer
+packaging and a standalone viewer. Existing commands retain their input rules,
+results, settings replay, error handling and bytes.
+
+Specify `cell_m` as three double precision distances. For the reference,
+serialize each component as `0.041666666666666664` (the round-trip spelling
+of 1/24) and preserve the doubles in the manifest. Explicit `atlas.columns`
+is necessary for the 16-column walk. Automatic packing selects 15 columns.
 
 ### Pose capture
 
@@ -172,20 +250,65 @@ input rules, results, settings replay, error handling and bytes.
   from glTF to the agreed right-handed metre basis once, including markers.
   In the proposed Blender basis X maps to X, Y to Z and Z to negative Y.
   Check asymmetric geometry to catch an extra turn or reflection.
+  Keep the private-copy import. Record the stacked-only `bone_heuristic`
+  explicitly. The default `TEMPERANCE` changes seven occupied walk cells
+  relative to the stock import. The compatibility setting `BLENDER` with
+  bone shapes disabled reproduces the stock walk without altering the
+  directional importer. Check the per-pose digest of ordered float32
+  positions, triangle indices and names before comparing voxel coverage.
 - For equipment, the recipe selects explicit meshes, a socket, an attachment
-  source, a collection and a full grip transform. Align the grip frame to
+  source, a collection and the name of a grip marker. Verify the full grip transform against
   the socket, preserve authored motion and evaluate the combined geometry
   before slicing so hands, sleeves and tools occlude correctly. A marker can
   reference a local point on the evaluated object. Validate a supplied
   reference position and tolerance. Export its name, sample, playback time
   and pivot-relative position. The consumer interprets the event.
 - Check motion relative to a declared root before fitting. Reject unexpected
-  horizontal travel by default and preserve deliberate vertical movement.
+  horizontal travel and preserve deliberate vertical movement.
   Never follow a foot, contact or a changing mesh bound with the pivot.
+
+#### Sampling and placement for the proof
+
+Only uniform presentation times `k / fps` are supported in the proof.
+The source samples use [counted sampling](design.md#clips-and-sampling).
+For binary glTF use the selected clip interval. For Blender use
+`action.frame_range` (including an authored manual range if set), in scene
+frames. Sample from start to end with fraction `k/N` for a loop or
+`k/(N-1)` for a one-shot with N > 1. A single pose uses the start. Convert
+Blender frames to seconds by dividing by `scene.render.fps / fps_base`.
+The proof computes `(start + (end - start) * k / steps) / rate` with
+binary64 arithmetic, where steps is the denominator above, at least one.
+Record the resulting source seconds as a reduced fraction before Blender
+rounds the subframe.
+Use the whole frame and fractional subframe when evaluating. As an optional
+override `stacked.playback.times_s` lists exactly N finite, strictly increasing
+absolute source seconds within the interval. A static native scene takes
+`scene.frame_start`. The walk experiment initially copied six source seconds from
+the earlier sheet. The counted rule produces the same six doubles exactly.
+Use counted sampling for the final comparison.
+
+The optional `stacked.bone_heuristic` applies only to binary glTF. Record the
+resolved value in settings and fingerprint. Default to `TEMPERANCE`. The
+`BLENDER` value is for matching a reference only. Under a scaled armature,
+it can move a bone child by the bone length multiplied by the scale minus
+one. Refuse this compatibility option for bone-parented meshes, including
+those below an intermediate parent, at any armature scale. Report input
+status 3 with the object name. The proof accepts point markers only on
+native attachments.
+
+Keep skinned meshes supported. Check horizontal travel from start to end for
+the selected native rig object or each existing glTF root. The proof does
+not detect travel authored inside a native pose bone. Qualify a declared
+root bone with a travelling fixture before extending that guarantee. Refuse travel
+over 0.02 m in the proof. There is no override. The optional `stacked.ground_m`
+is the support plane's Z in metres relative to the pivot. Omission disables
+the surface-band adjustment.
 
 ### Voxelization and data flow
 
-1. **Measure.** Evaluate selected objects in declared order. Triangulate after
+1. **Measure.** Evaluate native objects in declared order, attachment last.
+   For glTF, use selected mesh instances in ascending imported object name
+   order, as in the directional importer. Triangulate after
    deformation and transform into the common basis. Subtract the pivot once.
    Fit a single grid over all poses. With cell dimensions `d`, compute
    `lo = floor(min / d) - margin`, `hi = ceil(max / d) + margin`,
@@ -222,10 +345,17 @@ input rules, results, settings replay, error handling and bytes.
 
 | File | Proposed contract |
 |---|---|
-| `manifest.json` | `moskophoros.stacked/1`. Source roles and content digests, resolved recipe, tool and algorithm versions, fingerprint, axes, pivot, grid, pose addresses, playback, events, ordered materials, packing, encoding, file dimensions and digests. |
-| `material.png` | Eight-bit grayscale numeric values. Zero is empty. Assign 1 through 255 in exact sorted name order across the clip. Reject overflow, missing names and ambiguous bindings. |
+| `manifest.json` | `moskophoros.stacked/1`. Source roles and content digests, resolved recipe including the glTF bone profile where applicable, per-pose geometry digests, tool and algorithm versions, fingerprint, axes, pivot, grid, pose addresses, playback, events, ordered materials, packing, encoding, file dimensions and digests. |
+| `material.png` | Eight-bit grayscale numeric values. Zero is empty. Assign 1 through 255 to the distinct names on evaluated triangles over the whole clip, sorted by Unicode code point (all selected-scene meshes for glTF, listed meshes plus attachments for Blender), including names that win zero voxels. Reject overflow, missing names and ambiguous bindings. |
 | `normals.png` | Red, green and blue encode a posed model-space unit normal with nearest-even rounding of `(n + 1) * 127.5`. Alpha is 255 on occupied cells. Empty and padding cells are all zero in both files. |
 | Optional `ramps.png` | One row per declared material and lighting variant with the row table, width, colour encoding and nearest lookup rule in the manifest. A consumer may generate its own. |
+
+Each pose's geometry digest uses SHA-256 over the following fields in
+measurement order. All numbers use little-endian encoding. Write the vertex
+and triangle counts as unsigned 32-bit integers, then pivot-relative XYZ
+positions as 32-bit floats. For each triangle write three unsigned 32-bit
+vertex indices, an unsigned 32-bit material name byte count and the UTF-8
+name.
 
 For cell `(x,y,z)`, `center = origin + (index + 0.5) * d`. Image rows
 increase with model Y. With grid width `nx`, height `ny`, depth `nz`, slice
@@ -252,6 +382,15 @@ A consumer can translate legacy timing and colour data to the public recipe.
 
 ### Blender boundary and failure behaviour
 
+For native inputs disable automatic Python execution and load with
+`use_scripts=False`. After appending any declared collection check animation
+data on all loaded datablocks including node trees, materials, meshes,
+armatures, objects and shape keys. Accept valid built-in drivers and valid
+Blender simple-expression drivers. Reject invalid drivers or those requiring
+Python with input status 3, owner ID and data path. Report the names of
+embedded text blocks on standard error, leaving the blocks inert. Use only
+trusted self-contained local authoring files.
+
 Keep Blender headless, with factory startup and audio disabled. Reuse the
 launcher and phase validation in `capture/blender.py`. Give volume work
 separate versioned job and result schemas. Only `capture/blender_script.py`
@@ -261,10 +400,8 @@ counts in the host. Bound intermediate data per pose and process batches
 without retaining every high-resolution query result in memory.
 
 The reference slicer imports NumPy and Blender's `mathutils` geometry trees.
-[Current rules](../AGENTS.md#architecture-rules) permit only `bpy` and the
-standard library in the worker. Copying the script across would break that
-contract. Keep numeric reduction, packing and validation in host Python.
-Resolve the query implementation before committing to capture work.
+Follow D-4 and the [worker boundary](../AGENTS.md#architecture-rules). Keep numeric reduction, packing and validation in host Python.
+Use the Blender geometry queries specified by D-4.
 
 Use the [established exit codes](design.md#exit-codes). Report internal
 errors as 1, bad options
@@ -303,7 +440,10 @@ repository. A temporary comparison harness may read the new files and
 produce a candidate game package without installing it or changing any
 replay. Compare at these boundaries in order.
 
-1. Match ordered source poses, grid, pivot, occupied cells, material names,
+1. Compare each pose's evaluated geometry digest first. Instrument the
+   scratch reference after evaluation and before voxelization using the
+   manifest's geometry digest. Record differences even if voxelization
+   removes them. Match ordered source poses, grid, pivot, occupied cells, material names,
    decoded normal bytes and event points. Compare names before translating
    IDs. In particular, the shovel tip at sample 7, source frame 43, must
    agree with the recorded point near `(0, -0.73, -0.08)` metres within
@@ -332,25 +472,30 @@ notes, coverage table, comparison results, known gaps and rollback instructions.
 The game team decides how to integrate it. No change to its assets, build,
 renderer or historical recipes is part of publishing this design.
 
-## Open questions
+## Resolved questions and alternatives
 
 ### Q-1. Which model sources should the first release accept?
+
+Resolved by D-2.
 
 Recommend keeping binary glTF canonical and adding explicitly selected,
 self-contained `.blend` files for stacked capture. The latter preserve rig
 constraints and action metadata. Each extra attachment library would be a
 separately declared, self-contained input. Disable automatic script execution,
-open with `use_scripts=False`, reject Python drivers and undeclared linked or
-external resources, isolate the declared scene and action slot and verify all
-digests. These restrictions do not sandbox Blender. Use trusted authoring files.
+open with `use_scripts=False` and refuse undeclared dependencies.
+Accept built-in drivers and only those scripted drivers handled by Blender's
+simple-expression evaluator. Require valid evaluation. Refuse a Python-only
+or invalid driver with input status 3 and the owning ID and data path.
+Report embedded text as inert and never run it. Test all three cases.
+Isolate the selected action slot and verify input digests. These restrictions do not sandbox Blender. Use trusted authoring files.
 
 The alternative keeps the current input contract and requires pre-baked
 glTF geometry plus explicit marker data. Qualify the conversion against the
-same contacts and surface bytes before relying on it. Direct native input
-requires an explicit change to [V-3](vision.md#v-3-binary-gltf-is-the-canonical-input)
-and the input contract before implementation.
+same contacts and surface bytes before relying on it. See [V-3](vision.md#v-3-binary-gltf-is-the-canonical-input) for D-2.
 
 ### Q-2. What evidence should trigger the first handoff?
+
+Resolved by D-3.
 
 Recommend the unarmed walk and equipped ground dig as a first usable release.
 Together they exercise both source paths, retiming, attachment, lighting,
@@ -361,6 +506,8 @@ The longer-term goal includes all the reusable operations whichever ships first.
 
 ### Q-3. How should we preserve the reference mesh queries?
 
+Resolved by D-4.
+
 Recommend permitting Blender's bundled `mathutils` only in the existing
 Blender worker for spatial queries and transforms. Leave NumPy in the host.
 Return per-pose occupancy, face indices, normal codes, exposure inputs and
@@ -369,16 +516,13 @@ the vote and emits the addressed volume. A strict alternative exports
 triangles using the existing allowed modules and implements queries outside
 Blender. That adds another geometry implementation and risks differences
 on grazing hits, ties and thin edges. Compare a small adversarial fixture
-and measure memory before choosing. Changing the allowed imports requires
-owner approval and a corresponding change to the working agreement.
+and measure memory before choosing. D-4 covers the worker import exception.
 
 ## Delivery plan
 
-Proposed first review units, independent of final source selection. Each
-is one pull request. Keep the design in exploration until the owner accepts
-the interface and settles the blocking choices. Preserve the outstanding
-Claude design review before implementation and Claude code review before
-landing. This list is not authorization to dispatch.
+The end-to-end feasibility experiment is separate from production landing.
+The following review units each target one pull request. Keep Claude code
+review before landing and the owner proof before consumer contact.
 
 ### STACK-1. Define addressed volumes and grid fitting
 
@@ -404,17 +548,65 @@ landing. This list is not authorization to dispatch.
 - **Scope / Out of scope:** Exposure, distance weighting, stable ties, fallback and bounded batches. Use hand-authored numeric records. No live mesh queries.
 - **Phase & ordering:** Voxelization, independent of STACK-2.
 - **Depends on:** STACK-1.
-- **Relevant decisions & open questions:** D-1. Q-3 controls the later producer of these records.
+- **Relevant decisions & open questions:** D-1 and D-4.
 - **Acceptance signals:** Lining, equal-colour materials, symmetric votes and a thin edge have explicit expected results independent of batch size.
 
-### Remaining work to split after decisions
+### STACK-4. Validate geometry query records
 
-Resolve Q-1 and Q-3 before specifying source adapters and the live query
-worker. Then qualify measurement and capture, attachment and event extraction,
-portable ramps, command validation, manifest replay, publication and the
-preview reader as separate review units. Resolve Q-2 before fixing the
-release sequence. Expand beyond the initial proof to all stock clips,
-irregular and layered motion, static and staged models, transformations of
-existing volumes, seasonal variants and paged animation. Keep a reference and
-a visible acceptance test for each family. New decisions go here before
-issue processing.
+- **Outcome:** A bounded worker protocol for measurement and sampling.
+- **Scope / Out of scope:** Use the existing isolated launcher and synthetic geometry. No consumer data.
+- **Phase & ordering:** First release, critical path.
+- **Depends on:** STACK-1, STACK-3.
+- **Relevant decisions & open questions:** D-1 through D-4.
+- **Acceptance signals:** Read back expected occupied voxels for the off-centre solid, flap over lining and thin edge at the support plane. Reject bad digests, links, invalid neighbour indices and truncated buffers.
+
+### STACK-5. Capture binary glTF poses
+
+- **Outcome:** Pose the selected clip in model space using the existing private copy.
+- **Scope / Out of scope:** Cover supported interpolation and both bone profiles. No native scene input.
+- **Phase & ordering:** First release, critical path.
+- **Depends on:** STACK-4.
+- **Relevant decisions & open questions:** D-1 through D-4.
+- **Acceptance signals:** Record per-pose geometry digests, test a hidden material, reject root travel and test the compatibility refusal on a scaled armature with a bone-parented child.
+
+### STACK-6. Capture native poses
+
+- **Outcome:** Evaluate selected scene meshes and an isolated action.
+- **Scope / Out of scope:** Validate driver and resource handling. No attachment yet.
+- **Phase & ordering:** First release, critical path.
+- **Depends on:** STACK-4.
+- **Relevant decisions & open questions:** D-1 through D-4.
+- **Acceptance signals:** Exercise static, animated, simple-expression, blocked driver and inert text fixtures.
+
+### STACK-7. Capture attached geometry and events
+
+- **Outcome:** Bind one matching grip on a rig and sample event points.
+- **Scope / Out of scope:** A single declared library. No retargeting or gameplay semantics.
+- **Phase & ordering:** First release, critical path.
+- **Depends on:** STACK-6.
+- **Relevant decisions & open questions:** D-1 through D-4.
+- **Acceptance signals:** Check the tip over subframes and reject a mismatched grip, sample or point.
+
+### STACK-8. Publish portable stacks and replay
+
+- **Outcome:** Expose both inputs, deterministic packing and validated replay.
+- **Scope / Out of scope:** Explicit command and recipe, paired atlases, manifest and independent reader. No private layouts.
+- **Phase & ordering:** First release, critical path.
+- **Depends on:** STACK-2, STACK-5, STACK-7.
+- **Relevant decisions & open questions:** D-1 through D-4.
+- **Acceptance signals:** Fresh runs and manifest replay agree, failure preserves existing files, directional tests stay green.
+
+### STACK-9. Prove the two reference animations
+
+- **Outcome:** Present the synchronized comparison and reproducible evidence.
+- **Scope / Out of scope:** Keep the harness, sources and outputs in a local acceptance directory outside both repositories. Publish only evidence prose.
+- **Phase & ordering:** First release, critical path.
+- **Depends on:** STACK-8.
+- **Relevant decisions & open questions:** D-1 through D-4.
+- **Acceptance signals:** Compare both input paths, both toolchains, eight packaged files and all poses. Record the owner verdict separately.
+
+### Follow-ups
+
+After the first release, qualify the remaining stock clips, shared palette
+operations, irregular animation, layered garments, fixed-grid construction,
+volume transformations, seasonal variants and paged outputs separately.
