@@ -42,8 +42,9 @@ reaches into it from elsewhere.
 These restate the design's hard boundaries so they are not missed:
 
 - **Only `src/moskophoros/capture/blender_script.py` imports `bpy`.** It runs
-  inside Blender's own Python (3.13 in Blender 5.2), using only `bpy` and the
-  standard library. Nothing else imports it.
+  inside Blender’s own Python using only `bpy` and the standard library,
+  plus bundled `mathutils` for stacked geometry queries and transforms.
+  Keep NumPy in the host. Nothing else imports the worker.
 - **Stages talk through addressed frames.** Capture, stylize, cleanup and
   export depend on each other's outputs, never on each other's internals.
 - **Keep pure logic apart from effects.** Geometry, sampling, fitting and

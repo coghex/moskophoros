@@ -10,6 +10,15 @@ when a decision changes, with its date.
 
 Decisions below were settled on 2026-09-29 unless marked otherwise.
 
+## Planned stacked export
+
+Owner decision 2026-12-26. The [stacked design](stacked-sprite-export-proposal.md)
+extends input for an explicit offline volume mode to binary glTF and
+self-contained Blender sources, including declared attachments. In this mode
+the existing Blender worker may also use bundled `mathutils` for transforms and
+geometry queries. Host Python performs numeric reduction. The directional
+command, worker and contracts below remain unchanged. This is planned work.
+
 ## Vocabulary
 
 (V-1)
@@ -30,6 +39,10 @@ Decisions below were settled on 2026-09-29 unless marked otherwise.
 | **manifest** | The JSON that describes one export, `moskophoros.export/1`: its settings, its artifacts and where every frame is in them. |
 | **artifact** | One file of an export that the manifest lists: a sheet, a per-clip atlas, a frame image or a preview, by kind and channel. Which of them a run writes is set by `export.formats` (see [Export](#export)). |
 | **variant** | The subject with a different prop or palette. Slice 1 has one, `default`. |
+
+The planned stacked mode uses **pose** for a subject at one sample time,
+**voxel** for a three-dimensional grid element, and **slice atlas** for a
+packed set of horizontal layers. The directional terms above stay unchanged.
 
 ## CLI
 
@@ -3868,8 +3881,8 @@ Decided later, each when its trigger arrives:
 | Quantized palette extraction from many-colour art, as a standalone command | The owner requests it. |
 | Per-stage caching | Iteration speed becomes a problem. |
 | Root-motion extraction (keeping travel as data rather than rendering it) | A consumer needs it. |
-| Variants (bone-attached props, palette swaps) | The owner requests them. |
-| Other image or metadata formats, such as a consumer's own index or a packed binary atlas (frame images and atlases are delivered; export design D-1) | A consumer needs them. |
+| Directional variants (bone-attached props, palette swaps). Stacked attachments follow the stacked design. | The owner requests them. |
+| Other formats outside the stacked design, such as a consumer's own index or a packed binary atlas (frame images and atlases are delivered; export design D-1) | A consumer needs them. |
 | Pruning files an earlier export left, crash recovery of a half-published directory, and isolation from a second writer to one root (export design D-9) | The owner asks for a managed export. |
 | Vertex-color rendering | A model needs it. |
 
