@@ -2,9 +2,8 @@
 
 **Direction accepted, production plan under exploration · 2026-12-26.** This replaces the November
 proposal and its single-scene review scope. The [two-clip proof](stacked-sprite-proof.md)
-is the scope of [experimental PR #181](https://github.com/coghex/moskophoros/pull/181).
-See the [command contract](design.md#experimental-volume-command) for that
-revision. The nine review units below describe further production work.
+covers the [opt-in experimental command](design.md#experimental-volume-command).
+The nine review units below describe further production work.
 The [current design](design.md) and
 [vision](vision.md) continue to govern the directional renderer.
 

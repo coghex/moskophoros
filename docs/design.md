@@ -17,8 +17,8 @@ extends input for an explicit offline volume mode to binary glTF and
 self-contained Blender sources, including declared attachments. In this mode
 the existing Blender worker may also use bundled `mathutils` for transforms and
 geometry queries. Host Python performs numeric reduction. The directional
-capture contract remains unchanged. The approved merge scope is the explicit
-experimental command in [PR #181](https://github.com/coghex/moskophoros/pull/181).
+capture contract remains unchanged. Only an explicit invocation selects
+the experimental command.
 The [production plan](stacked-sprite-export-proposal.md#delivery-plan)
 covers later qualification and rollout.
 
@@ -53,7 +53,7 @@ packed set of horizontal layers. The directional terms above stay unchanged.
 
 ### Experimental volume command
 
-The opt-in command in PR #181 takes one clip and publishes it offline.
+The opt-in command takes one clip and publishes it offline.
 
 ```
 moskophoros --capture-mode stacked (--config <recipe.yaml> | --settings-from <manifest.json>) [--attachment <library.blend>] [--blender <path>] <model.glb|model.blend> --output-dir <dir>
@@ -771,10 +771,10 @@ A usage error prints the usage synopsis to stderr, followed by the
 |---|---|
 | 0 | Success. |
 | 1 | Internal error (a bug); a traceback is printed. |
-| 2 | Usage error: bad option, value or combination, and any setting, name, template or output path found unusable before capture, including, in the directory form only, a name or an expanded-path collision, an existing `manifest.json` of another subject or one that cannot establish it, a root that is a file or has no parent directory, and a symbolic link, a non-regular target or an overwritten input below the root. |
-| 3 | Input error: see [Input contract](#input-contract) and [Root motion](#root-motion). |
-| 4 | Overflow: the subject does not fit a fixed cell and scale; with the depth map written, its depth does not fit the map's range; or, under the perspective camera, a vertex is too near the camera to project (see [Camera and directions](#camera-and-directions)). |
-| 5 | Backend error: Blender missing, wrong version, or failed, including a frame with a stack of see-through surfaces deeper than the capture renders (see [Capture](#capture)). |
+| 2 | Usage error: bad option, value or combination, and any setting, name, template or output path found unusable before capture, including, in the directory form only, a name or an expanded-path collision, an existing `manifest.json` of another subject or one that cannot establish it, a root that is a file or has no parent directory, and a symbolic link, a non-regular target or an overwritten input below the root. The [experimental volume command](#experimental-volume-command) also rejects invalid recipes, cross-mode replay or destination reuse, incompatible stacked schemas and replay source mismatches. |
+| 3 | Input error: see [Input contract](#input-contract) and [Root motion](#root-motion). For [experimental volumes](stacked-sprite-export-proposal.md#blender-boundary-and-failure-behaviour), this includes unsupported inputs or drivers, invalid geometry, ambiguous materials, a grip that fails to match or track its socket, inconsistent event markers, excessive horizontal travel, sources changed during capture and replay geometry mismatches. |
+| 4 | Overflow: the subject does not fit a fixed cell and scale; with the depth map written, its depth does not fit the map's range; or, under the perspective camera, a vertex is too near the camera to project (see [Camera and directions](#camera-and-directions)). The [experimental volume command](#experimental-volume-command) uses this code for grid, atlas and capture budget overflow. |
+| 5 | Backend error: Blender missing, wrong version, or failed, including a frame with a stack of see-through surfaces deeper than the capture renders (see [Capture](#capture)). A malformed stacked worker response or pose buffer also returns this code. |
 | 6 | Output error: an output could not be written (a full disk, no permission, a failed rename, a directory that could not be created), an existing `manifest.json` that could not be read, or, in the directory form, an output component that became a link or the wrong kind of file after the checks. The message names the output and the reason; the earlier outputs are kept, or, when a rollback step failed, each target left unrestored is named with the backup that holds its earlier file, and no usage synopsis or traceback is printed (owner decision 2026-10-03). |
 | 130 | Interrupted (Ctrl-C), at any stage: `moskophoros: error: interrupted`, no traceback, nothing published (an interruption during publication is handled after the file in hand and rolled back), or, when a rollback step failed, `interrupted` followed by each target left unrestored and the backup that holds its earlier file (owner decision 2026-10-01). |
 
