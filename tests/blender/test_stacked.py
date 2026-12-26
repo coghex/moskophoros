@@ -120,7 +120,16 @@ driver.expression="frame * 0.1"
 text=bpy.data.texts.new("inert.py")
 text.write("raise Exception('must never run')")
 text.use_module=True
+cube.material_slots[0].link="OBJECT"
+cube.material_slots[0].material=bpy.data.materials.new("Glaze")
 bpy.ops.wm.save_as_mainfile(filepath=str(folder/"simple.blend"))
+cube.instance_type="VERTS"
+child=bpy.data.objects.new("Copy",cube.data)
+bpy.context.scene.collection.objects.link(child)
+child.parent=cube
+bpy.ops.wm.save_as_mainfile(filepath=str(folder/"instances.blend"))
+bpy.data.objects.remove(child,do_unlink=True)
+cube.instance_type="NONE"
 cube.hide_viewport=True
 bpy.ops.wm.save_as_mainfile(filepath=str(folder/"hidden.blend"))
 cube.hide_viewport=False
@@ -170,6 +179,9 @@ def test_native_driver_and_inert_text(tmp_path, capsys):
     cfg = recipe(tmp_path, meshes=["Base"])
     assert command(tmp_path / "simple.blend", cfg, tmp_path / "ok") == 0
     assert "inert.py" in capsys.readouterr().err
+    assert json.loads((tmp_path / "ok" / "manifest.json").read_bytes())[
+        "materials"
+    ] == ["Glaze"]
     assert command(tmp_path / "unsupported.blend", cfg, tmp_path / "bad") == 3
     assert "location" in capsys.readouterr().err
     assert not (tmp_path / "bad").exists()
@@ -177,6 +189,7 @@ def test_native_driver_and_inert_text(tmp_path, capsys):
         ("hidden", "excluded"),
         ("excluded", "excluded"),
         ("cache", "external.mdd"),
+        ("instances", "realize instances"),
         ("broken", "location"),
     ):
         assert command(tmp_path / f"{name}.blend", cfg, tmp_path / "bad") == 3
@@ -185,7 +198,7 @@ def test_native_driver_and_inert_text(tmp_path, capsys):
         assert not (tmp_path / "bad").exists()
 
 
-def test_library_attachment_and_marker(tmp_path):
+def test_library_attachment_and_marker(tmp_path, capsys):
     script = """
 import bpy,sys
 from pathlib import Path
@@ -221,6 +234,14 @@ action["beat"]=1
 action["source"]=3
 action["pos"]=[0.,-0.5,1.25]
 bpy.ops.wm.save_as_mainfile(filepath=str(folder/"body.blend"))
+mount.delta_location.x=1
+bpy.ops.wm.save_as_mainfile(filepath=str(folder/"offset.blend"))
+mount.delta_location.x=0
+for frame,value in [(1,0),(3,1),(5,0)]:
+    mount.location.x=value
+    mount.keyframe_insert("location",frame=frame)
+scene.frame_set(1)
+bpy.ops.wm.save_as_mainfile(filepath=str(folder/"moving.blend"))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene=bpy.context.scene
 obj=cube("Rod")
@@ -271,9 +292,9 @@ bpy.ops.wm.save_as_mainfile(filepath=str(folder/"piece.blend"))
     )
     out = tmp_path / "bake"
 
-    def run():
+    def run(model="body.blend"):
         return command(
-            tmp_path / "body.blend",
+            tmp_path / model,
             recipe(tmp_path, **opts),
             out,
             "--attachment",
@@ -285,6 +306,16 @@ bpy.ops.wm.save_as_mainfile(filepath=str(folder/"piece.blend"))
     export = json.loads(before)
     assert export["materials"] == ["Base", "Rod"]
     assert export["events"] == [dict(sample=1, name="beat", point_m=[0, -0.5, 1.25])]
+    for model, pose in [("offset.blend", 0), ("moving.blend", 1)]:
+        other = tmp_path / model.split(".")[0] / "body.blend"
+        other.parent.mkdir()
+        (tmp_path / model).rename(other)
+        assert run(other) == 3
+        assert (
+            f"Socket: grip does not track socket at pose {pose}"
+            in capsys.readouterr().err
+        )
+        assert before == (out / "manifest.json").read_bytes()
     opts["events"][0]["sample"] = 0
     assert run() == 3
     assert (out / "manifest.json").read_bytes() == before
@@ -345,3 +376,47 @@ def test_worker_sampling_budget(tmp_path, capsys):
     writer.scene([writer.node(mesh=writer.mesh(points, material=mat))])
     assert command(writer.write(tmp_path), recipe(tmp_path), tmp_path / "out") == 4
     assert "exterior sampling budget" in capsys.readouterr().err
+
+
+def test_ambiguous_material_names(tmp_path, capsys):
+    writer = GlbWriter()
+    nodes = []
+    for x in [0, 1]:
+        i = writer.material()
+        writer.document["materials"][i]["name"] = "Cloth"
+        mesh = writer.mesh([(0, 0, 0), (0.5, 0, 0), (0, 0.5, 0)], material=i)
+        nodes.append(writer.node(mesh=mesh, translation=[x, 0, 0]))
+    writer.scene(nodes)
+    assert command(writer.write(tmp_path), recipe(tmp_path), tmp_path / "out") == 3
+    assert "ambiguous material name 'Cloth'" in capsys.readouterr().err
+
+
+def test_touching_solids_leave_a_gap_empty(tmp_path):
+    writer = GlbWriter()
+    mat = writer.material()
+    writer.document["materials"][mat]["name"] = "Clay"
+    sides = [
+        (0, 1, 3, 2),
+        (4, 6, 7, 5),
+        (0, 4, 5, 1),
+        (2, 3, 7, 6),
+        (0, 2, 6, 4),
+        (1, 5, 7, 3),
+    ]
+    points = []
+    for bottom in (0, 0.5, 1.5):
+        corners = [
+            (x, y, z)
+            for x in (0, 0.5)
+            for y in (bottom, bottom + 0.5)
+            for z in (-0.5, 0)
+        ]
+        points.extend(corners[i] for a, b, c, d in sides for i in (a, b, c, a, c, d))
+    writer.scene([writer.node(mesh=writer.mesh(points, material=mat))])
+    fixed = dict(fit="fixed", origin=[0, 0, 0], size=[5, 5, 20])
+    conf = recipe(tmp_path, grid=fixed, atlas=dict(columns=1))
+    out = tmp_path / "out"
+    assert command(writer.write(tmp_path), conf, out) == 0
+    ids = np.array(Image.open(out / "material.png")).reshape(20, 5, 5)
+    assert np.all(ids[:10]) and np.all(ids[15:])
+    assert not np.any(ids[11:14])

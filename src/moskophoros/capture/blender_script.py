@@ -3715,11 +3715,17 @@ def _stack_glb(job):
     check_weights(objects, doc, clip, job["times"], fps)
     check_rotations(clip, job["times"])
 
+    bindings = {}
+
     def original(name):
         match = _MATERIAL.fullmatch(name)
         if not match:
             raise RangeError(f"missing named material for {name!r}")
-        return doc["materials"][int(match[1])]["name"]
+        index = int(match[1])
+        label = doc["materials"][index]["name"]
+        if bindings.setdefault(label, index) != index:
+            raise RangeError(f"ambiguous material name {label!r}")
+        return label
 
     return objects, original, job["times"], None
 
@@ -3810,6 +3816,13 @@ def _stack_dependencies(attachment):
 
 
 def _stack_evaluated(scene, graph, objects, rig_name, marker):
+    for instance in graph.object_instances:
+        if (
+            instance.is_instance
+            and instance.parent
+            and instance.parent.original in objects
+        ):
+            raise RangeError(f"{instance.parent.name}: realize instances before export")
     required = list(objects)
     if rig_name:
         required.append(scene.objects[rig_name])
@@ -3819,6 +3832,23 @@ def _stack_evaluated(scene, graph, objects, rig_name, marker):
         evaluated = graph.objects.get(obj.name)
         if obj.hide_viewport or evaluated is None or evaluated.original != obj:
             raise RangeError(f"{obj.name}: object excluded from evaluation")
+
+
+def _stack_check_attachment(scene, graph, tool, settings, pose):
+    socket = scene.objects[settings["socket"]]
+    grip = tool[settings["grip"]]
+    source = grip.evaluated_get(graph)
+    target = socket.evaluated_get(graph)
+    if (
+        not source.is_evaluated
+        or not target.is_evaluated
+        or any(
+            not math.isclose(x, y, abs_tol=1e-5, rel_tol=0)
+            for a, b in zip(source.matrix_world, target.matrix_world, strict=True)
+            for x, y in zip(a, b, strict=True)
+        )
+    ):
+        raise RangeError(f"{socket.name}: grip does not track socket at pose {pose}")
 
 
 def _stack_blend(job):
@@ -3902,10 +3932,16 @@ def _stack_mesh(objects, graph, original, pivot):
             # A reflection reverses winding in world space. Preserve the
             # outward side for both interior filling and surface normals.
             mirrored = current.matrix_world.determinant() < 0
+            # Object-linked overrides take precedence over mesh-data slots.
+            slots = [slot.material for slot in current.material_slots]
             for face in mesh.loop_triangles:
                 a, b, c = (offset + i for i in face.vertices)
                 faces.append((a, c, b) if mirrored else (a, b, c))
-                mat = mesh.materials[face.material_index] if mesh.materials else None
+                mat = (
+                    slots[face.material_index]
+                    if face.material_index < len(slots)
+                    else None
+                )
                 if not mat:
                     raise RangeError(f"mesh {obj.name} lacks a named material")
                 names.append(original(mat.name))
@@ -3972,12 +4008,21 @@ def _stack_cells(tree, grid, ground):
             x = x0 + (col + 0.5) * dx
             cursor = z0 - dz
             events = []
+            crossings = 0
             while True:
                 hit, normal, _, _ = tree.ray_cast((x, y, cursor), (0, 0, 1))
                 if hit is None:
                     break
-                events.append((hit.z, 1 if normal.z < 0 else -1))
-                if hit.z + 1e-5 <= cursor or len(events) > 65536:
+                # A top and bottom touching in the same plane cancel.
+                # ray_cast returns only one of them before the cursor advances.
+                opposed = any(
+                    normal.dot(other) < -0.999999
+                    for _, other, _, _ in tree.find_nearest_range(hit, 1e-6)
+                )
+                if not opposed:
+                    events.append((hit.z, 1 if normal.z < 0 else -1))
+                crossings += 1
+                if hit.z + 1e-5 <= cursor or crossings > 65536:
                     raise RangeError("non-advancing or excessive ray intersections")
                 cursor = hit.z + 1e-5
             event = winding = 0
@@ -4058,6 +4103,8 @@ def _stack_capture(job):
         graph = evaluate(scene, rate, t)
         if "glb" not in job:
             _stack_evaluated(scene, graph, objects, cfg.get("rig"), marker)
+            if marker:
+                _stack_check_attachment(scene, graph, objects[-1], cfg["attachment"], i)
             _stack_drivers(evaluated=True)
         points, faces, names = _stack_mesh(objects, graph, original, pivot)
         digest = hashlib.sha256(struct.pack("<II", len(points), len(faces)))
