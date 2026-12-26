@@ -33,7 +33,11 @@ and additional acceptance fixtures. Code revision
 `cf673c7899cf5a895272b6070b134dccf4964b4c` also addresses the guide's
 edge case at exact sample centres. The [evidence](docs/stacked-sprite-proof.md) covers all eight required files
 and 32 additional files in the stock bake.
-On 2026-12-26 the owner authorized merging the experiment on approval
-from the existing `mosk-guide` Fable session and green checks. See
-[decision D-5](docs/stacked-sprite-export-proposal.md#d-5-merge-the-experiment-after-independent-review).
+
+On 2026-12-26, after the exit code table was updated, Claude Fable 5.2
+in `mosk-guide` [approved the final revision](https://github.com/coghex/moskophoros/pull/181#issuecomment-8100295564)
+at `79d8759921d695824953e48c5f73bd9eb68335a3`. All required checks passed.
+The experiment [merged](https://github.com/coghex/moskophoros/commit/c20ad5f20fdbd7a7c582bd64f5d32ed39957fb36)
+under [decision D-5](docs/stacked-sprite-export-proposal.md#d-5-merge-the-experiment-after-independent-review)
+and closed issue #180.
 Native rendering, owner visual acceptance and consumer handoff remain open.

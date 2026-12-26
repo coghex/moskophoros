@@ -25,6 +25,10 @@ anything newer than the date below.
   Blender into a sheet, a JSON description and animated previews, and the
   owner judges the looks by eye (vision V-12). Its contract is
   [docs/design.md](docs/design.md) §CLI.
+- **Offline stacked sprites.** [PR #181](https://github.com/coghex/moskophoros/pull/181)
+  added the [experimental command](docs/design.md#experimental-volume-command).
+  The [acolyte comparison](docs/stacked-sprite-proof.md) matched all 40
+  packaged files across ten clips byte for byte. [Review record](BACKLOG.md).
 - **Accepted by the owner** (records in [docs/archive/acceptance/](docs/archive/acceptance/)):
   - slice 1, the plain pipeline: 2026-10-03;
   - style pass 1, palettes and reduction: 2026-10-05;
@@ -126,12 +130,9 @@ anything newer than the date below.
 
 ## Next steps
 
-0. **Offline stacked sprites** ([plan](docs/stacked-sprite-export-proposal.md),
-   [proof](docs/stacked-sprite-proof.md), [review status](BACKLOG.md)).
-   The owner approved both input formats and offline voxelization here.
-   The owner authorized merging the experiment after independent Fable
-   approval and green checks. The owner judges playback before handoff.
-   The directional pipeline remains available.
+0. **Offline stacked sprites.** The owner judges playback before consumer
+   handoff. Native rendering and the [production plan](docs/stacked-sprite-export-proposal.md)
+   remain open.
    - **CUBICSPLINE supported range** (owner, 2026-11-01/02; design §Input
      contract): positions and bind offsets within 256 m, tangents and values
      within ±10 000, and scale within ±32, so 0.1 mm holds for models up to
