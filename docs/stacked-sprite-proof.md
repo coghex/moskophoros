@@ -1,7 +1,7 @@
 # Offline acolyte comparison
 
 **2026-12-26 · Experimental export, [issue #180](https://github.com/coghex/moskophoros/issues/180).**
-Tested exporter `2587c0b0cf9e58e5f7d59a56d0fe7f5c9ef2179d` on macOS with
+Tested exporter `efaab729f600c62b406ae573a3d33fd233dd7002` on macOS with
 Python 3.14.8, NumPy 2.5.3, Pillow 12.3.0 and the
 [supported Blender](design.md#supported-blender-version). Reference inputs
 and the original bake are identified in the
