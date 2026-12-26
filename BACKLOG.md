@@ -29,7 +29,9 @@ instance handling. The guide reassessed the stalled reviews. Revision
 `f8f918333e4a4fc6482ff7a058dc6f022e8ca4ae` includes a signed triangle
 sweep, checks on marker constraints and attachment material names,
 the [experimental schema](docs/stacked-sprite-export-proposal.md#d-6-reserve-the-stable-format)
-and additional acceptance fixtures. The [evidence](docs/stacked-sprite-proof.md) covers all eight required files
+and additional acceptance fixtures. Code revision
+`cf673c7899cf5a895272b6070b134dccf4964b4c` also addresses the guide's
+edge case at exact sample centres. The [evidence](docs/stacked-sprite-proof.md) covers all eight required files
 and 32 additional files in the stock bake.
 On 2026-12-26 the owner authorized merging the experiment on approval
 from the existing `mosk-guide` Fable session and green checks. See
