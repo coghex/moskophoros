@@ -1,13 +1,26 @@
 # Review backlog
 
-## Stacked-sprite export · awaiting Claude design review
+## Stacked-sprite export
 
-**Wednesday evening, 2026-12-02 (Pacific).** The owner asks mosk-manager to have Claude review the [stacked-sprite export proposal](docs/stacked-sprite-export-proposal.md) before assigning implementation. The first asset is the existing Widdershins ground-level shovel swing, `dig_ground`. The owner favors reading its self-contained `.blend` directly if the implementation is straightforward. The spec and its proposed CLI are still drafts.
+On 2026-12-26 the owner extended the first proof to a walk and an equipped
+ground swing. The owner approved offline voxelization in Moskophoros, both
+input formats and the worker's bundled geometry library. Keep consumer
+packaging and rendering outside this tool. See
+[decisions D-1 through D-4](docs/stacked-sprite-export-proposal.md#decisions).
 
-1. **Check the input boundary.** Compare the proposed stacked-only Blender input with V-3 and the existing Blender subprocess. Decide whether the rig, tool, action properties, and strike marker can be read through that boundary with bounded changes. Identify any decision needed from the owner. [Vision](docs/vision.md) · [Current design](docs/design.md)
-2. **Check who owns each output.** Moskophoros should supply generic posed slices and their material and normal data. Widdershins should supply its recipe, ramps and game packaging. Check that the proposed options, manifest, replay and failure behavior preserve existing directional exports.
-3. **Check the proof and the PR size.** Use the reproducible four-file baseline in the proposal. Require an observable test for model-space lighting, camera rotation, blade coverage and contact on pose 7. Distinguish what Moskophoros can test on its own from the Widdershins Vulkan comparison. Recommend any split needed to give the first contributor PR one verifiable outcome. Equipment attachments and the other animations are follow-ups.
+**Design review.** Claude, class S, requested changes in rounds 1 and 2.
+The revisions resolved the walk import profile, bone-parenting hazard,
+toolchain, sampling, geometry, material order, script and driver rules,
+attachment placement, recipe and validation boundaries. Claude approved
+round 3 on 2026-12-26. The [reviewed spec](https://github.com/coghex/moskophoros/blob/bbf1dfc92ec3834f1e99a9fa5c78430882238426/docs/stacked-sprite-export-proposal.md)
+is at `bbf1dfc92ec3834f1e99a9fa5c78430882238426`. Follow-up clarifications
+at `d5c6be8a06c8604f671e1c671e38432a690e711a` define the refusal scope,
+native root limitation, digest order and precise sampling arithmetic.
 
-Record the verdict, reviewed spec commit, and required changes here. If implementation later produces a PR, append its URL and head commit to this entry. The owner wants the implementation to stop at the PR stage for Claude code review.
-
-**PR** — none opened.
+**Experiment.** [Issue #180](https://github.com/coghex/moskophoros/issues/180)
+and [pull request #181](https://github.com/coghex/moskophoros/pull/181),
+opened at `c506183cdf5f39ae939318f3fd6629799976168f`.
+The [evidence](docs/stacked-sprite-proof.md) covers all eight files.
+The owner wants the implementation to stop at the pull request for
+independent Claude code review. Native rendering and owner acceptance
+remain open. No consumer handoff yet.
