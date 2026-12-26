@@ -213,8 +213,8 @@ def _recipe(args):
             ):
                 raise ValueError("inconsistent replay metadata")
             cfg = doc["settings"]
-            reused = doc["sources"]
-            _keys(reused, ("model",), ("attachment",))
+            _keys(doc["sources"], ("model",), ("attachment",))
+            reused = doc["sources"], [pose["geometry_sha256"] for pose in doc["poses"]]
         return validate(
             cfg, args.model.suffix.lower(), args.attachment is not None
         ), reused
@@ -294,6 +294,11 @@ def _phase(found, folder, job):
     path = folder / "job.json"
     path.write_text(json.dumps(req, allow_nan=False))
     stdout, stderr, status = blender.run_volume(found, path)
+    if status == 4:
+        prefix = "moskophoros: stack budget: "
+        for line in stderr.splitlines():
+            if line.startswith(prefix):
+                raise volume.BudgetError(line[len(prefix) :])
     if status == blender.INPUT_STATUS:
         for line in stderr.splitlines():
             if line.startswith(blender.INPUT_PREFIX):
@@ -375,12 +380,19 @@ def _fraction(x):
     return [value.numerator, value.denominator]
 
 
-def _build(args, cfg, sources, found, root):
+def _build(args, cfg, sources, found, root, replay):
     job = _job(args, cfg)
     measure = _phase(found, root / "measure", job)
     if _sources(args) != sources:
         raise gltf.InputError(args.model, "source changed while measuring")
     frames = measure["frames"]
+    if replay is not None:
+        for i, (pose, expected) in enumerate(zip(frames, replay, strict=True)):
+            if pose["geometry"] != expected:
+                raise gltf.InputError(
+                    args.model,
+                    f"{cfg['clip']}: geometry differs from replay at pose {i}",
+                )
     if measure["texts"]:
         print(
             f"moskophoros: warning: embedded text blocks disabled: {measure['texts']!r}",
@@ -481,7 +493,7 @@ def run(argv):
     if args.attachment and args.attachment.suffix.lower() != ".blend":
         raise UsageError("attachment must be a .blend library")
     sources = _sources(args)
-    if reused is not None and sources != reused:
+    if reused is not None and sources != reused[0]:
         raise UsageError("sources differ from the stacked manifest")
     plan = outputs.OutputPlan(
         tuple(
@@ -504,7 +516,9 @@ def run(argv):
     found = blender.locate(args.blender)
     with tempfile.TemporaryDirectory() as tmp:
         try:
-            images, description = _build(args, cfg, sources, found, Path(tmp))
+            images, description = _build(
+                args, cfg, sources, found, Path(tmp), reused[1] if reused else None
+            )
         except volume.BudgetError as exc:
             print(
                 f"moskophoros: error: {args.model}: {cfg['clip']}: {exc}",

@@ -3671,6 +3671,10 @@ def frontmost(front_values, back_values, front):
 
 
 # Stacked capture. Only geometry queries and evaluated mesh state cross this boundary.
+class StackBudgetError(Exception):
+    """A valid scene that exceeds the bounded capture workload."""
+
+
 def _stack_glb(job):
     src = job["model"]
     with open(src, "rb") as stream:
@@ -3784,10 +3788,37 @@ def _stack_drivers(*, evaluated=False):
                 if (
                     curve.driver.type == "SCRIPTED"
                     and not curve.driver.is_simple_expression
-                ) or (evaluated and not curve.is_valid):
+                ) or (evaluated and (not curve.is_valid or not curve.driver.is_valid)):
                     raise RangeError(
                         f"invalid or unsupported driver on {obj.name}: {curve.data_path}"
                     )
+
+
+def _stack_dependencies(attachment):
+    for obj in bpy.data.objects:
+        for mod in obj.modifiers:
+            if mod.type == "MESH_CACHE" and mod.filepath:
+                raise RangeError(f"{obj.name}: external mesh cache {mod.filepath}")
+    for cache in bpy.data.cache_files:
+        if cache.filepath:
+            raise RangeError(f"{cache.name}: external cache {cache.filepath}")
+    # Blender can resolve paths on data blocks outside the selected meshes,
+    # even through constraints or nodes. Packed data is part of the input.
+    for path in sorted(bpy.utils.blend_paths(absolute=True, packed=False)):
+        if path and os.path.realpath(path) != attachment:
+            raise RangeError(f"undeclared external resource: {path}")
+
+
+def _stack_evaluated(scene, graph, objects, rig_name, marker):
+    required = list(objects)
+    if rig_name:
+        required.append(scene.objects[rig_name])
+    if marker:
+        required.append(marker)
+    for obj in required:
+        evaluated = graph.objects.get(obj.name)
+        if obj.hide_viewport or evaluated is None or evaluated.original != obj:
+            raise RangeError(f"{obj.name}: object excluded from evaluation")
 
 
 def _stack_blend(job):
@@ -3801,22 +3832,14 @@ def _stack_blend(job):
         raise RangeError("selection must contain only meshes")
     if bpy.data.libraries:
         raise RangeError("scene has external libraries")
+    _stack_dependencies(None)
     marker = None
     if "attachment" in cfg:
         tool, marker = _stack_attach(scene, job["attachment"], cfg["attachment"])
         if tool.parent != scene.objects[cfg["rig"]]:
             raise RangeError("socket must be on the selected rig")
         objects.append(tool)
-    if any(
-        os.path.realpath(lib.filepath) != job.get("attachment")
-        for lib in bpy.data.libraries
-    ) or any(
-        i.source in ("FILE", "SEQUENCE", "TILED", "MOVIE")
-        and not i.packed_file
-        and i.filepath
-        for i in bpy.data.images
-    ):
-        raise RangeError("undeclared external resources")
+        _stack_dependencies(job["attachment"])
     _stack_drivers()
     rate = scene.render.fps / scene.render.fps_base
     if "rig" not in cfg:
@@ -3872,12 +3895,16 @@ def _stack_mesh(objects, graph, original, pivot):
                 offset + len(mesh.vertices) > 1000000
                 or len(faces) + len(mesh.loop_triangles) > 1000000
             ):
-                raise RangeError("mesh exceeds capture limits")
+                raise StackBudgetError("mesh exceeds capture limits")
             points.extend(
                 (current.matrix_world @ vertex.co) - pivot for vertex in mesh.vertices
             )
+            # A reflection reverses winding in world space. Preserve the
+            # outward side for both interior filling and surface normals.
+            mirrored = current.matrix_world.determinant() < 0
             for face in mesh.loop_triangles:
-                faces.append(tuple(offset + i for i in face.vertices))
+                a, b, c = (offset + i for i in face.vertices)
+                faces.append((a, c, b) if mirrored else (a, b, c))
                 mat = mesh.materials[face.material_index] if mesh.materials else None
                 if not mat:
                     raise RangeError(f"mesh {obj.name} lacks a named material")
@@ -3916,7 +3943,7 @@ def _stack_exterior(tree, points, pitch, counts):
             u, v = span(right), span(up)
             budget -= len(u) * len(v)
             if budget < 0:
-                raise RangeError("exterior sampling budget exceeded")
+                raise StackBudgetError("exterior sampling budget exceeded")
             near = min(p.dot(axis) for p in points) - pitch
             for col in u:
                 base = axis * near + right * ((col + 0.5) * pitch)
@@ -4030,6 +4057,7 @@ def _stack_capture(job):
     for i, t in enumerate(times):
         graph = evaluate(scene, rate, t)
         if "glb" not in job:
+            _stack_evaluated(scene, graph, objects, cfg.get("rig"), marker)
             _stack_drivers(evaluated=True)
         points, faces, names = _stack_mesh(objects, graph, original, pivot)
         digest = hashlib.sha256(struct.pack("<II", len(points), len(faces)))
@@ -4169,6 +4197,9 @@ def main(argv):
 if __name__ == "__main__":
     try:
         main(sys.argv)
+    except StackBudgetError as error:
+        print(f"moskophoros: stack budget: {error}", file=sys.stderr)
+        sys.exit(4)
     except RangeError as error:
         print(f"{INPUT_PREFIX}{error}", file=sys.stderr)
         sys.exit(INPUT_STATUS)

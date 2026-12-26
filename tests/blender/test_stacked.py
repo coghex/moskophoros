@@ -8,7 +8,7 @@ import pytest
 from glb_writer import GlbWriter
 from PIL import Image
 
-from moskophoros import cli
+from moskophoros import cli, stacked
 from moskophoros.capture import blender
 
 pytestmark = pytest.mark.blender
@@ -79,6 +79,27 @@ def test_glb_repeat_and_replay(tmp_path):
         == 0
     )
     assert contents == {p.name: p.read_bytes() for p in dest.iterdir()}
+    # A valid fingerprint alone cannot establish that the pose is the same.
+    del meta["fingerprint"]
+    meta["poses"][0]["geometry_sha256"] = "0" * 64
+    meta["fingerprint"] = stacked._signature(meta)
+    stale = tmp_path / "old.json"
+    stale.write_text(json.dumps(meta))
+    assert (
+        cli.run(
+            [
+                "--capture-mode",
+                "stacked",
+                str(model),
+                "--settings-from",
+                str(stale),
+                "--output-dir",
+                str(dest),
+            ]
+        )
+        == 3
+    )
+    assert contents == {p.name: p.read_bytes() for p in dest.iterdir()}
     config = recipe(tmp_path, atlas={"max_bytes": 1})
     assert command(model, config, dest) == 4
     assert contents == {p.name: p.read_bytes() for p in dest.iterdir()}
@@ -100,6 +121,28 @@ text=bpy.data.texts.new("inert.py")
 text.write("raise Exception('must never run')")
 text.use_module=True
 bpy.ops.wm.save_as_mainfile(filepath=str(folder/"simple.blend"))
+cube.hide_viewport=True
+bpy.ops.wm.save_as_mainfile(filepath=str(folder/"hidden.blend"))
+cube.hide_viewport=False
+collection=bpy.data.collections.new("Excluded")
+bpy.context.scene.collection.children.link(collection)
+for parent in tuple(cube.users_collection):
+    parent.objects.unlink(cube)
+collection.objects.link(cube)
+layer=bpy.context.view_layer.layer_collection.children["Excluded"]
+layer.exclude=True
+bpy.ops.wm.save_as_mainfile(filepath=str(folder/"excluded.blend"))
+layer.exclude=False
+cache=cube.modifiers.new("Geometry", "MESH_CACHE")
+cache.filepath="//external.mdd"
+bpy.ops.wm.save_as_mainfile(filepath=str(folder/"cache.blend"))
+cube.modifiers.remove(cache)
+variable=driver.variables.new()
+variable.name="invalid"
+variable.targets[0].id=cube
+variable.targets[0].data_path='["missing"]'
+driver.expression="invalid + frame"
+bpy.ops.wm.save_as_mainfile(filepath=str(folder/"broken.blend"))
 driver.expression="bpy.context.scene.frame_current"
 bpy.ops.wm.save_as_mainfile(filepath=str(folder/"unsupported.blend"))
 """
@@ -130,6 +173,16 @@ def test_native_driver_and_inert_text(tmp_path, capsys):
     assert command(tmp_path / "unsupported.blend", cfg, tmp_path / "bad") == 3
     assert "location" in capsys.readouterr().err
     assert not (tmp_path / "bad").exists()
+    for name, detail in (
+        ("hidden", "excluded"),
+        ("excluded", "excluded"),
+        ("cache", "external.mdd"),
+        ("broken", "location"),
+    ):
+        assert command(tmp_path / f"{name}.blend", cfg, tmp_path / "bad") == 3
+        message = capsys.readouterr().err
+        assert "Base" in message and detail in message
+        assert not (tmp_path / "bad").exists()
 
 
 def test_library_attachment_and_marker(tmp_path):
@@ -237,7 +290,8 @@ bpy.ops.wm.save_as_mainfile(filepath=str(folder/"piece.blend"))
     assert (out / "manifest.json").read_bytes() == before
 
 
-def test_opaque_solid_and_thin_surface_on_ground(tmp_path):
+@pytest.mark.parametrize("sign", [1, -1])
+def test_opaque_solid_and_thin_surface_on_ground(tmp_path, sign):
     """Probe logical cells directly, without using the packer's indexing helper."""
     writer = GlbWriter()
     mat = writer.material()
@@ -254,7 +308,9 @@ def test_opaque_solid_and_thin_surface_on_ground(tmp_path):
     points = [corners[i] for a, b, c, d in sides for i in (a, b, c, a, c, d)]
     # A horizontal open triangle at ground height beside the solid.
     points += [(-0.8, 0, -0.3), (-0.8, 0, 0.3), (-0.2, 0, -0.3)]
-    writer.scene([writer.node(mesh=writer.mesh(points, material=mat))])
+    writer.scene(
+        [writer.node(mesh=writer.mesh(points, material=mat), scale=[sign, 1, 1])]
+    )
     target = tmp_path / "out"
     cfg = recipe(
         tmp_path,
@@ -265,11 +321,27 @@ def test_opaque_solid_and_thin_surface_on_ground(tmp_path):
     assert command(writer.write(tmp_path), cfg, target) == 0
     ids = Image.open(target / "material.png")
 
+    def pixel(x, y, z):
+        return (20 * (z % 5) + (x if sign == 1 else 19 - x), 10 * (z // 5) + y)
+
     def occupied(x, y, z):
-        return ids.getpixel((20 * (z % 5) + x, 10 * (z // 5) + y)) == 1
+        return ids.getpixel(pixel(x, y, z)) == 1
+
+    normals = Image.open(target / "normals.png")
+    assert normals.getpixel(pixel(17, 5, 5))[0] == (255 if sign == 1 else 0)
 
     assert occupied(15, 5, 5)
     assert not occupied(10, 5, 5)
     assert not occupied(15, 5, 1)
     assert occupied(3, 6, 2)
     assert not occupied(3, 6, 1)
+
+
+def test_worker_sampling_budget(tmp_path, capsys):
+    writer = GlbWriter()
+    mat = writer.material()
+    writer.document["materials"][mat]["name"] = "Sheet"
+    points = [(0, 0, 0), (79.6, 0, 0), (0, 0, 79.6)]
+    writer.scene([writer.node(mesh=writer.mesh(points, material=mat))])
+    assert command(writer.write(tmp_path), recipe(tmp_path), tmp_path / "out") == 4
+    assert "exterior sampling budget" in capsys.readouterr().err
