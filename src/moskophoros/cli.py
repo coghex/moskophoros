@@ -1264,6 +1264,14 @@ def run(argv: Sequence[str]) -> int:
     """
     try:
         try:
+            options_only = argv[: argv.index("--")] if "--" in argv else argv
+            if (
+                "--capture-mode" in options_only
+                or "--capture-mode=stacked" in options_only
+            ):
+                from moskophoros import stacked
+
+                return stacked.run(argv)
             options = resolve_settings(parse_args(argv))
         except SystemExit as exit:
             # Usage errors are already reported; --help exits 0.

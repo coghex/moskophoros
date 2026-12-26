@@ -1,8 +1,8 @@
 """Run one capture phase inside Blender: `blender ... --python <this> -- <job.json>`.
 
 This is the only module that imports `bpy`, and nothing in the package
-imports it. It runs under Blender's bundled Python and uses only `bpy` and
-the standard library. It follows design §Capture, §Capture job and result
+imports it. It runs under Blender's bundled Python and uses `bpy`, the standard
+library and Blender mathutils for volume geometry. It follows design §Capture, §Capture job and result
 contract, §Clips and sampling, §Root motion, §Scale and ground point and
 §Camera and directions.
 
@@ -1599,7 +1599,7 @@ def apply_cubics(time_s):
 IMPORT = "import"
 
 
-def import_glb(data, directory):
+def import_glb(data, directory, *, bone_heuristic="TEMPERANCE"):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     path = os.path.join(directory, "subject.glb")
     with open(path, "wb") as handle:
@@ -1610,7 +1610,7 @@ def import_glb(data, directory):
     # armature's scale but moves the bone's child objects back by the full
     # length, misplacing them by length × (scale − 1).
     result = bpy.ops.import_scene.gltf(
-        filepath=path, disable_bone_shape=True, bone_heuristic="TEMPERANCE"
+        filepath=path, disable_bone_shape=True, bone_heuristic=bone_heuristic
     )
     if "FINISHED" not in result:
         raise ScriptError(f"Blender could not import the model: {sorted(result)}")
@@ -3670,10 +3670,452 @@ def frontmost(front_values, back_values, front):
     return merged
 
 
+# Stacked capture. Only geometry queries and evaluated mesh state cross this boundary.
+def _stack_glb(job):
+    src = job["model"]
+    with open(src, "rb") as stream:
+        doc, rest = split_glb(stream.read(), src)
+    clip = job["glb"]
+    if any(
+        "uri" in entry and not entry["uri"].startswith("data:")
+        for key in ("images", "buffers")
+        for entry in doc.get(key, [])
+    ):
+        raise RangeError("stacked input must be self-contained")
+    data, cubics = private_copy(doc, rest, src, clip["scene"])
+    import_glb(data, job["directory"], bone_heuristic=job["settings"]["bone_heuristic"])
+    cubic_overrides(cubics)
+    widen_weight_ranges()
+    check_node_names()
+    objects = subject_objects(doc, clip["scene"])
+    if job["settings"]["bone_heuristic"] == "BLENDER":
+        for mesh in objects:
+            child = mesh
+            while child.parent is not None:
+                if child.parent_type == "BONE":
+                    raise RangeError(
+                        f"{mesh.name}: bone-parented meshes require TEMPERANCE"
+                    )
+                child = child.parent
+    include_every_collection(bpy.context.view_layer.layer_collection)
+    reset(record_statics())
+    if clip["animation_index"] is not None:
+        activate(clip["animation_index"])
+    scene = bpy.context.scene
+    fps = scene.render.fps / scene.render.fps_base
+    for root in clip["roots"]:
+        a = node_position(root, evaluate(scene, fps, clip["t0"]))
+        b = node_position(root, evaluate(scene, fps, clip["t1"]))
+        if math.hypot(a[0] - b[0], a[2] - b[2]) > 0.02:
+            raise RangeError(f"root {root} travels horizontally")
+    check_weights(objects, doc, clip, job["times"], fps)
+    check_rotations(clip, job["times"])
+
+    def original(name):
+        match = _MATERIAL.fullmatch(name)
+        if not match:
+            raise RangeError(f"missing named material for {name!r}")
+        return doc["materials"][int(match[1])]["name"]
+
+    return objects, original, job["times"], None
+
+
+def _stack_attach(scene, path, settings):
+    from mathutils import Matrix
+
+    socket = scene.objects[settings["socket"]]
+    mount = socket.parent
+    if (
+        not mount
+        or mount.parent_type != "BONE"
+        or not mount.parent_bone
+        or mount.parent is None
+        or mount.parent.type != "ARMATURE"
+        or mount.parent_bone not in mount.parent.pose.bones
+    ):
+        raise RangeError("socket needs a bone-parented mount")
+    with bpy.data.libraries.load(path, link=False) as (source, dest):
+        name = settings["collection"]
+        if name not in source.collections:
+            raise RangeError(f"missing collection {name}")
+        dest.collections = [name]
+    (collection,) = dest.collections
+    scene.collection.children.link(collection)
+    (tool,) = (item for item in collection.all_objects if item.type == "MESH")
+    if tool.parent or tool.matrix_basis != Matrix.Identity(4):
+        raise RangeError("attachment needs an unparented mesh at identity")
+    grip = tool[settings["grip"]]
+    point = tool[settings["point"]]
+    if any(
+        marker.parent != tool or marker.parent_type != "OBJECT"
+        for marker in (grip, point)
+    ):
+        raise RangeError("grip and point must be children of attachment")
+    incoming = grip.matrix_parent_inverse @ grip.matrix_basis
+    target = socket.matrix_parent_inverse @ socket.matrix_basis
+    if incoming != target:
+        raise RangeError("attachment grip must match the socket frame")
+    tool.parent = mount.parent
+    tool.parent_type = mount.parent_type
+    tool.parent_bone = mount.parent_bone
+    tool.matrix_parent_inverse = mount.matrix_parent_inverse.copy()
+    tool.rotation_mode = mount.rotation_mode
+    rotation = {
+        "QUATERNION": "rotation_quaternion",
+        "AXIS_ANGLE": "rotation_axis_angle",
+    }.get(mount.rotation_mode, "rotation_euler")
+    for field in ("location", rotation, "scale"):
+        setattr(tool, field, getattr(mount, field))
+    return tool, point
+
+
+def _stack_drivers(*, evaluated=False):
+    # Include embedded node trees as well as stand-alone data blocks.
+    owners = list(bpy.data.user_map().keys())
+    owners.extend(
+        tree
+        for item in tuple(owners)
+        if (tree := getattr(item, "node_tree", None)) is not None
+    )
+    for obj in owners:
+        anim = getattr(obj, "animation_data", None)
+        if anim:
+            for curve in anim.drivers:
+                if (
+                    curve.driver.type == "SCRIPTED"
+                    and not curve.driver.is_simple_expression
+                ) or (evaluated and not curve.is_valid):
+                    raise RangeError(
+                        f"invalid or unsupported driver on {obj.name}: {curve.data_path}"
+                    )
+
+
+def _stack_blend(job):
+    cfg = job["settings"]
+    bpy.ops.wm.open_mainfile(filepath=job["model"], load_ui=False, use_scripts=False)
+    scene = bpy.context.scene
+    if scene.unit_settings.scale_length != 1:
+        raise RangeError("expected one metre per scene unit")
+    objects = [scene.objects[name] for name in cfg["meshes"]]
+    if any(o.type != "MESH" for o in objects):
+        raise RangeError("selection must contain only meshes")
+    if bpy.data.libraries:
+        raise RangeError("scene has external libraries")
+    marker = None
+    if "attachment" in cfg:
+        tool, marker = _stack_attach(scene, job["attachment"], cfg["attachment"])
+        if tool.parent != scene.objects[cfg["rig"]]:
+            raise RangeError("socket must be on the selected rig")
+        objects.append(tool)
+    if any(
+        os.path.realpath(lib.filepath) != job.get("attachment")
+        for lib in bpy.data.libraries
+    ) or any(
+        i.source in ("FILE", "SEQUENCE", "TILED", "MOVIE")
+        and not i.packed_file
+        and i.filepath
+        for i in bpy.data.images
+    ):
+        raise RangeError("undeclared external resources")
+    _stack_drivers()
+    rate = scene.render.fps / scene.render.fps_base
+    if "rig" not in cfg:
+        return objects, str, [scene.frame_start / rate], None
+    rig = scene.objects[cfg["rig"]]
+    action = bpy.data.actions[cfg["clip"]]
+    anim = rig.animation_data_create()
+    anim.use_nla = False
+    anim.action = action
+    (slot,) = action.slots
+    anim.action_slot = slot
+    start, end = action.frame_range
+    pb = cfg["playback"]
+    count = pb["frames"]
+    if "times_s" in pb:
+        times = pb["times_s"]
+    else:
+        steps = count if pb["loop"] else max(1, count - 1)
+        times = [(start + (end - start) * i / steps) / rate for i in range(count)]
+    if len(set(times)) != count:
+        raise RangeError("action cannot provide distinct samples")
+    if any(t * rate < start - 1e-6 or t * rate > end + 1e-6 for t in times):
+        raise RangeError("sample outside the selected action")
+
+    def root_at(frame):
+        graph = evaluate(scene, rate, frame / rate)
+        return rig.evaluated_get(graph).matrix_world.translation.copy()
+
+    a, b = root_at(start), root_at(end)
+    if math.hypot(a.x - b.x, a.y - b.y) > 0.02:
+        raise RangeError("rig travels horizontally")
+    for evt in cfg.get("events", []):
+        i = evt["sample"]
+        if "sample_property" in evt and i != action[evt["sample_property"]]:
+            raise RangeError("marker sample disagrees with action")
+        if (
+            "frame_property" in evt
+            and abs(times[i] * rate - action[evt["frame_property"]]) > 1e-6
+        ):
+            raise RangeError("marker frame disagrees with action")
+    return objects, str, times, marker
+
+
+def _stack_mesh(objects, graph, original, pivot):
+    points, faces, names = [], [], []
+    for obj in objects:
+        current = obj.evaluated_get(graph)
+        mesh = current.to_mesh()
+        try:
+            mesh.calc_loop_triangles()
+            offset = len(points)
+            if (
+                offset + len(mesh.vertices) > 1000000
+                or len(faces) + len(mesh.loop_triangles) > 1000000
+            ):
+                raise RangeError("mesh exceeds capture limits")
+            points.extend(
+                (current.matrix_world @ vertex.co) - pivot for vertex in mesh.vertices
+            )
+            for face in mesh.loop_triangles:
+                faces.append(tuple(offset + i for i in face.vertices))
+                mat = mesh.materials[face.material_index] if mesh.materials else None
+                if not mat:
+                    raise RangeError(f"mesh {obj.name} lacks a named material")
+                names.append(original(mat.name))
+        finally:
+            current.to_mesh_clear()
+    if not faces or any(not math.isfinite(x) for p in points for x in p):
+        raise RangeError("empty or non-finite geometry")
+    return points, faces, names
+
+
+def _stack_exterior(tree, points, pitch, counts):
+    from mathutils import Vector
+    from mathutils.kdtree import KDTree
+
+    hits = []
+    budget = 4000000
+    for elevation, n in ((0, 12), (40, 8), (-40, 8), (90, 1), (-90, 1)):
+        for i in range(n):
+            yaw = math.tau * i / n
+            tilt = math.radians(elevation)
+            axis = Vector(
+                (
+                    math.cos(yaw) * math.cos(tilt),
+                    math.sin(yaw) * math.cos(tilt),
+                    math.sin(tilt),
+                )
+            )
+            right = Vector((-math.sin(yaw), math.cos(yaw), 0))
+            up = axis.cross(right)
+
+            def span(direction):
+                v = [p.dot(direction) for p in points]
+                return range(math.floor(min(v) / pitch), math.ceil(max(v) / pitch))
+
+            u, v = span(right), span(up)
+            budget -= len(u) * len(v)
+            if budget < 0:
+                raise RangeError("exterior sampling budget exceeded")
+            near = min(p.dot(axis) for p in points) - pitch
+            for col in u:
+                base = axis * near + right * ((col + 0.5) * pitch)
+                for row in v:
+                    point, normal, face, _ = tree.ray_cast(
+                        base + up * ((row + 0.5) * pitch), axis
+                    )
+                    if point is not None and normal.dot(axis) < -0.05:
+                        hits.append((point, face))
+                        counts[face] += 1
+    samples = KDTree(len(hits))
+    for point, face in hits:
+        samples.insert(point, face)
+    samples.balance()
+    return samples, min(24, len(hits))
+
+
+def _stack_cells(tree, grid, ground):
+    nx, ny, nz = grid["size"]
+    dx, dy, dz = grid["spacing"]
+    x0, y0, z0 = grid["origin"]
+    band = 0.5 * math.sqrt(dx * dx + dy * dy + dz * dz)
+    for row in range(ny):
+        y = y0 + (row + 0.5) * dy
+        for col in range(nx):
+            x = x0 + (col + 0.5) * dx
+            cursor = z0 - dz
+            events = []
+            while True:
+                hit, normal, _, _ = tree.ray_cast((x, y, cursor), (0, 0, 1))
+                if hit is None:
+                    break
+                events.append((hit.z, 1 if normal.z < 0 else -1))
+                if hit.z + 1e-5 <= cursor or len(events) > 65536:
+                    raise RangeError("non-advancing or excessive ray intersections")
+                cursor = hit.z + 1e-5
+            event = winding = 0
+            for k in range(nz):
+                z = z0 + (k + 0.5) * dz
+                while event < len(events) and events[event][0] <= z:
+                    winding += events[event][1]
+                    event += 1
+                inside = winding > 0 and event < len(events)
+                nearest, normal, face, distance = tree.find_nearest(
+                    (x, y, z), math.inf if inside else band
+                )
+                if face is None:
+                    continue
+                top = z + 0.5 * dz
+                if (
+                    ground is not None
+                    and not inside
+                    and top <= ground + 1e-6
+                    and nearest.z > top - 0.25 * dz
+                ):
+                    continue
+                extent = (
+                    sum(
+                        abs(a) * b for a, b in zip(normal, grid["spacing"], strict=True)
+                    )
+                    * 0.5
+                )
+                if inside or distance <= extent + 1e-6:
+                    yield (k * ny + row) * nx + col, (x, y, z), face
+
+
+def _write_stack_pose(path, points, faces, names, grid, ground, materials):
+    from mathutils.bvhtree import BVHTree
+
+    tree = BVHTree.FromPolygons(points, faces, all_triangles=True)
+    counts = [0] * len(faces)
+    pitch = min(grid["spacing"][:2])
+    samples, width = _stack_exterior(tree, points, pitch * 0.75, counts)
+    record = struct.Struct("<I" + ("If" * max(width, 1)))
+    with open(path, "wb") as stream:
+        for (a, b, c), name, count in zip(faces, names, counts, strict=True):
+            cross = (points[b] - points[a]).cross(points[c] - points[a])
+            encoded = [round((v + 1) * 127.5) for v in cross.normalized()]
+            stream.write(
+                struct.pack(
+                    "<B3BId",
+                    materials.index(name) + 1,
+                    *encoded,
+                    count,
+                    cross.length * 0.5,
+                )
+            )
+        occupied = 0
+        for index, centre, face in _stack_cells(tree, grid, ground):
+            if width:
+                pairs = [v for _, f, d in samples.find_n(centre, width) for v in (f, d)]
+                stream.write(record.pack(index, *pairs))
+            else:
+                stream.write(record.pack(index, face, 0))
+            occupied += 1
+    return dict(faces=len(faces), occupied=occupied, width=max(1, width))
+
+
+def _stack_capture(job):
+    from mathutils import Vector
+
+    cfg = job["settings"]
+    objects, original, times, marker = (
+        _stack_glb(job) if "glb" in job else _stack_blend(job)
+    )
+    scene = bpy.context.scene
+    rate = scene.render.fps / scene.render.fps_base
+    pivot = Vector(cfg["pivot_m"])
+    frames = []
+    events = []
+    for i, t in enumerate(times):
+        graph = evaluate(scene, rate, t)
+        if "glb" not in job:
+            _stack_drivers(evaluated=True)
+        points, faces, names = _stack_mesh(objects, graph, original, pivot)
+        digest = hashlib.sha256(struct.pack("<II", len(points), len(faces)))
+        for point in points:
+            digest.update(struct.pack("<3f", *point))
+        for face, name in zip(faces, names, strict=True):
+            label = name.encode()
+            digest.update(struct.pack("<4I", *face, len(label)))
+            digest.update(label)
+        if "grid" in job:
+            path = os.path.join(job["directory"], f"{i}.bin")
+            frame = _write_stack_pose(
+                path,
+                points,
+                faces,
+                names,
+                job["grid"],
+                cfg.get("ground_m"),
+                job["materials"],
+            )
+        else:
+            frame = dict(
+                low=[min(a) for a in zip(*points, strict=True)],
+                high=[max(a) for a in zip(*points, strict=True)],
+                materials=sorted(set(names)),
+                faces=len(faces),
+            )
+        frame["time"] = t
+        frame["geometry"] = digest.hexdigest()
+        frames.append(frame)
+        for evt in cfg.get("events", []):
+            if evt["sample"] != i:
+                continue
+            event = dict(name=evt["name"], sample=i)
+            if marker:
+                obj = marker.evaluated_get(graph)
+                local = (obj.matrix_parent_inverse @ obj.matrix_basis).translation
+                pos = marker.parent.evaluated_get(graph).matrix_world @ local
+                if "point_property" in evt:
+                    expected = bpy.data.actions[cfg["clip"]][evt["point_property"]]
+                    if (
+                        len(expected) != 3
+                        or not all(map(math.isfinite, expected))
+                        or (pos - Vector(expected)).length > 1e-5
+                    ):
+                        raise RangeError(
+                            f"marker {evt['name']} at sample {i} disagrees with action, got {tuple(pos)} expected {tuple(expected)}"
+                        )
+                event["point_m"] = list(pos - pivot)
+            events.append(event)
+    result = dict(
+        schema="moskophoros.volume-result/1",
+        job=canonical_sha256(job),
+        frames=frames,
+        events=events,
+        build=bpy.app.build_hash.decode(),
+        texts=sorted(block.name for block in bpy.data.texts),
+    )
+    with open(
+        os.path.join(job["directory"], "result.json"), "w", encoding="utf-8"
+    ) as stream:
+        json.dump(result, stream, allow_nan=False)
+
+
+def _stack_main(job):
+    try:
+        _stack_capture(job)
+    except (
+        RangeError,
+        ValueError,
+        IndexError,
+        KeyError,
+        AttributeError,
+        TypeError,
+        RuntimeError,
+        OverflowError,
+    ) as exc:
+        raise RangeError(f"{job['settings']['clip']}: {exc}") from exc
+
+
 def main(argv):
     if "--" not in argv or argv.index("--") + 1 >= len(argv):
         raise ScriptError("usage: blender ... --python blender_script.py -- JOB")
     job = load_job(argv[argv.index("--") + 1])
+    if job.get("schema") == "moskophoros.volume-job/1":
+        return _stack_main(job)
     check_job(job)
 
     source = job["source"]["path"]

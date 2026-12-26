@@ -62,7 +62,7 @@ class DirectoryTarget:
     manifest: str
 
 
-def check_directory(root, plan, *, subject, inputs=(), reuse=None):
+def check_directory(root, plan, *, subject, inputs=(), reuse=None, stacked=False):
     """Check the filesystem against `plan` for the output directory `root`,
     before anything is captured; return the `DirectoryTarget`. Nothing is
     created.
@@ -96,7 +96,7 @@ def check_directory(root, plan, *, subject, inputs=(), reuse=None):
                 f"{problem[0]!r} {problem[1]}"
             )
     _check_overlap(targets, inputs, reuse)
-    _check_subject(targets[manifest], subject)
+    _check_subject(targets[manifest], subject, stacked)
     return DirectoryTarget(given, resolved, paths, manifest)
 
 
@@ -499,7 +499,7 @@ def _check_overlap(targets, inputs, reuse):
             )
 
 
-def _check_subject(manifest, subject):
+def _check_subject(manifest, subject, stacked):
     """Refuse an existing `manifest` that does not name `subject`."""
     data = _read_regular(manifest)
     if data is None:
@@ -517,6 +517,9 @@ def _check_subject(manifest, subject):
             f"{shown!r} has no subject, so the subject it belongs to is unknown; "
             "give another output directory or remove the file"
         )
+    # A matching stem does not make the two manifest types interchangeable.
+    if stacked != (document.get("schema") == "moskophoros.stacked/1"):
+        raise UsageError(f"{shown!r} belongs to a different capture mode")
     found = document["subject"]
     if not isinstance(found, str):
         raise UsageError(

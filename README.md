@@ -299,6 +299,40 @@ exit codes and how scale and the ground point are chosen, is in
 [docs/design.md](docs/design.md). The goals and long-term direction are in
 [docs/vision.md](docs/vision.md).
 
+## Experimental stacked export
+
+The explicit stacked mode bakes a pose into horizontal slices of a volume.
+The player can choose a camera and apply lighting later. The export contains
+`material.png`, `normals.png` and `manifest.json`. The consumer supplies its
+colours and runtime package.
+
+Use a self-contained binary glTF model with named, opaque materials or a
+trusted native Blender scene. Each invocation takes one clip and a separate
+output directory. Create the parent folder first. This mode reads an explicit
+recipe or replay manifest and ignores implicit user settings.
+
+```yaml
+version: 1
+capture_mode: stacked
+stacked:
+  clip: static
+  cell_m: [0.05, 0.05, 0.05]
+  playback: {frames: 1, fps: 1, loop: false}
+```
+
+Save the recipe as `object.yaml` for a model with no animation.
+
+```sh
+moskophoros --capture-mode stacked --config object.yaml object.glb --output-dir sample
+moskophoros --capture-mode stacked --settings-from sample/manifest.json object.glb --output-dir replay
+```
+
+For animated models, name the clip and choose a frame count and playback rate.
+Native files need an ordered `meshes` selection and animated scenes also need a
+`rig`. Use only trusted inputs. Automatic script execution is disabled.
+The [stacked design](docs/stacked-sprite-export-proposal.md#artist-workflow)
+has an attachment example and describes the limitations of the first proof.
+
 ## Requirements
 
 - Python 3.13 or newer, with numpy, Pillow and PyYAML
