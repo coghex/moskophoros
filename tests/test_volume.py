@@ -108,6 +108,7 @@ def test_cross_mode_output_is_rejected_both_ways(tmp_path):
 
     plan = outputs.OutputPlan((), outputs.Output("manifest", None, "manifest.json"))
     for schema, writing_stack in [
+        ("moskophoros.stacked/0", False),
         ("moskophoros.stacked/1", False),
         ("moskophoros.export/1", True),
     ]:
@@ -120,7 +121,66 @@ def test_cross_mode_output_is_rejected_both_ways(tmp_path):
             )
 
 
+def test_experimental_stack_cannot_overwrite_production(tmp_path):
+    from moskophoros import outputs, publication
+    from moskophoros.usage import UsageError
+
+    plan = outputs.OutputPlan((), outputs.Output("manifest", None, "manifest.json"))
+    (tmp_path / "manifest.json").write_text(
+        json.dumps({"subject": "object", "schema": "moskophoros.stacked/1"})
+    )
+    with pytest.raises(UsageError, match="incompatible stacked schema"):
+        publication.check_directory(tmp_path, plan, subject="object", stacked=True)
+
+
 def test_automatic_packing_minimises_area():
     assert volume.layout([4, 3, 6], 2, {}) == (3, 2)
     with pytest.raises(volume.BudgetError):
         volume.layout([1, 1, 8], 2, {"max_side": 3})
+
+
+@pytest.mark.parametrize("scenario, status", [("changed", 3), ("malformed", 5)])
+def test_worker_failure_never_publishes(
+    tmp_path, monkeypatch, capsys, scenario, status
+):
+    model = tmp_path / "subject.blend"
+    model.write_bytes(b"original")
+    recipe = tmp_path / "volume.yaml"
+    recipe.write_text(
+        json.dumps(dict(version=1, stacked=dict(**BASE, meshes=["Part"], rig="Rig")))
+    )
+    dest = tmp_path / "out"
+
+    def measure(found, folder, job):
+        model.write_bytes(b"changed")
+        return {}
+
+    def corrupt(found, job_path):
+        job_path.with_name("result.json").write_text("{")
+        return "", "", 0
+
+    monkeypatch.setattr(stacked.blender, "locate", lambda _: object())
+    if scenario == "changed":
+        monkeypatch.setattr(stacked, "_phase", measure)
+    else:
+        monkeypatch.setattr(stacked.blender, "run_volume", corrupt)
+    assert (
+        cli.run(
+            [
+                "--capture-mode",
+                "stacked",
+                str(model),
+                "--config",
+                str(recipe),
+                "--output-dir",
+                str(dest),
+            ]
+        )
+        == status
+    )
+    err = capsys.readouterr().err
+    assert err.count("experimental stacked export") == 1
+    assert (
+        "changed while measuring" if scenario == "changed" else "invalid stacked result"
+    ) in err
+    assert not dest.exists()

@@ -305,8 +305,10 @@ exit codes and how scale and the ground point are chosen, is in
 
 The explicit stacked mode bakes a pose into horizontal slices of a volume.
 The player can choose a camera and apply lighting later. The export contains
-`material.png`, `normals.png` and `manifest.json`. The consumer supplies its
-colours and runtime package.
+`material.png`, `normals.png` and `manifest.json`. The experimental manifest uses
+`moskophoros.stacked/0`. Reserve `/1` for production. Rebuild earlier
+drafts from the recipe in a fresh directory. The consumer supplies
+colours and the runtime package.
 
 Use a self-contained binary glTF model with named, opaque materials or a
 trusted native Blender scene. Each invocation takes one clip and a separate
@@ -332,6 +334,10 @@ moskophoros --capture-mode stacked --settings-from sample/manifest.json object.g
 For animated models, name the clip and choose a frame count and playback rate.
 Native files need an ordered `meshes` selection and animated scenes also need a
 `rig`. Use only trusted inputs. Automatic script execution is disabled.
+The tested scope covers synthetic fixtures, a binary glTF walk and a
+native equipped action. Blender evaluates viewport geometry. Modifiers
+enabled only for rendering are omitted. Arbitrary rigs, simulations,
+transparency and external dependencies are unqualified.
 Realize instances before exporting. Material names must be unambiguous
 across the model and attachment library. The native travel check measures
 the rig object and cannot detect motion authored inside a root bone.

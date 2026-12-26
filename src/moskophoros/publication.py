@@ -10,10 +10,9 @@ the metadata file last. A failure or an interruption restores every earlier
 file, removes every new one and every directory this run created that is
 still empty, and says honestly what it could not undo.
 
-The publisher takes paths and opaque bytes. It knows nothing of image
-encodings, settings or the manifest's contents; the one thing it reads is the
-`subject` of an existing `manifest.json`, to keep one subject to a root. It
-promises nothing about crashes or concurrent writers.
+The publisher takes paths and opaque bytes. It reads the subject and schema
+of an existing manifest to keep one subject and capture mode per root.
+It promises nothing about crashes or concurrent writers.
 """
 
 import errno
@@ -28,6 +27,7 @@ from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 
+from moskophoros import outputs
 from moskophoros.usage import UsageError
 
 PROG = "moskophoros"
@@ -518,8 +518,12 @@ def _check_subject(manifest, subject, stacked):
             "give another output directory or remove the file"
         )
     # A matching stem does not make the two manifest types interchangeable.
-    if stacked != (document.get("schema") == "moskophoros.stacked/1"):
+    schema = document.get("schema")
+    is_stack = isinstance(schema, str) and schema.startswith("moskophoros.stacked/")
+    if stacked != is_stack:
         raise UsageError(f"{shown!r} belongs to a different capture mode")
+    if stacked and schema != outputs.STACKED_SCHEMA:
+        raise UsageError(f"{shown!r} uses an incompatible stacked schema")
     found = document["subject"]
     if not isinstance(found, str):
         raise UsageError(

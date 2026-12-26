@@ -56,6 +56,7 @@ def test_glb_repeat_and_replay(tmp_path):
     assert command(model, config, dest) == 0
     contents = {p.name: p.read_bytes() for p in dest.iterdir()}
     meta = json.loads(contents["manifest.json"])
+    assert meta["schema"] == "moskophoros.stacked/0"
     assert meta["materials"] == ["Ash", "Copper"]
     assert meta["cell"]["size"] == [8, 2, 7]
     assert meta["columns"] == 2
@@ -242,6 +243,9 @@ for frame,value in [(1,0),(3,1),(5,0)]:
     mount.keyframe_insert("location",frame=frame)
 scene.frame_set(1)
 bpy.ops.wm.save_as_mainfile(filepath=str(folder/"moving.blend"))
+rig.location.x=.03
+rig.keyframe_insert("location",frame=5)
+bpy.ops.wm.save_as_mainfile(filepath=str(folder/"travel.blend"))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene=bpy.context.scene
 obj=cube("Rod")
@@ -254,6 +258,9 @@ scene.collection.children.link(lib)
 for item in (obj,obj["grip"],tip):
     lib.objects.link(item)
 bpy.ops.wm.save_as_mainfile(filepath=str(folder/"piece.blend"))
+obj["grip"].location.x=.1
+bpy.ops.wm.save_as_mainfile(filepath=str(folder/"misaligned.blend"))
+obj["grip"].location.x=0
 constraint=tip.constraints.new("LIMIT_LOCATION")
 constraint.owner_space="LOCAL"
 constraint.use_min_x=True
@@ -323,19 +330,26 @@ bpy.ops.wm.save_as_mainfile(filepath=str(folder/"collision.blend"))
             in capsys.readouterr().err
         )
         assert before == (out / "manifest.json").read_bytes()
+    travel = tmp_path / "travel" / "body.blend"
+    travel.parent.mkdir()
+    (tmp_path / "travel.blend").rename(travel)
+    assert run(travel) == 3
+    assert "rig travels horizontally" in capsys.readouterr().err
+    assert run(tool="misaligned.blend") == 3
+    assert "grip must match" in capsys.readouterr().err
     assert run(tool="collision.blend") == 3
     assert "ambiguous attachment material 'Base'" in capsys.readouterr().err
     assert run(tool="constrained.blend") == 3
-    assert "disagrees with action" in capsys.readouterr().err
+    assert "tip: evaluated point differs from tool at pose 1" in capsys.readouterr().err
     assert before == (out / "manifest.json").read_bytes()
     opts["events"][0]["sample"] = 0
     assert run() == 3
     assert (out / "manifest.json").read_bytes() == before
     opts["events"][0]["sample"] = 1
     del opts["events"][0]["point_property"]
-    assert run(tool="constrained.blend") == 0
-    (event,) = json.loads((out / "manifest.json").read_bytes())["events"]
-    assert event["point_m"] == pytest.approx([1, -0.5, 1.25])
+    assert run(tool="constrained.blend") == 3
+    assert "tip: evaluated point differs from tool at pose 1" in capsys.readouterr().err
+    assert before == (out / "manifest.json").read_bytes()
 
 
 @pytest.mark.parametrize("sign", [1, -1])
@@ -445,3 +459,13 @@ def test_stacked_solids_leave_a_gap_empty(tmp_path, inner_bottom, inner_top, fil
     ids = np.array(Image.open(out / "material.png")).reshape(20, 5, 5)
     assert np.all(ids[:filled]) and np.all(ids[15:])
     assert not np.any(ids[filled + 1 : 14])
+
+
+def test_glb_rejects_horizontal_root_travel(tmp_path, capsys):
+    writer = GlbWriter()
+    node = writer.node("traveller", mesh=True)
+    writer.scene([node])
+    writer.animation("move", [(node, "translation", [0, 1], [(0, 0, 0), (0.03, 0, 0)])])
+    cfg = recipe(tmp_path, clip="move", playback=dict(frames=2, fps=2, loop=True))
+    assert command(writer.write(tmp_path), cfg, tmp_path / "out") == 3
+    assert "travels horizontally" in capsys.readouterr().err

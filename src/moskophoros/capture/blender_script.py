@@ -4200,15 +4200,15 @@ def _stack_capture(job):
             event = dict(name=evt["name"], sample=i)
             if marker:
                 obj = marker.evaluated_get(graph)
-                pos = obj.matrix_world.translation
-                if not obj.constraints:
-                    # Preserve the original multiplication order for plain
-                    # child markers. A constrained point needs the evaluated
-                    # world transform, which includes the constraint stack.
-                    local = (obj.matrix_parent_inverse @ obj.matrix_basis).translation
-                    candidate = marker.parent.evaluated_get(graph).matrix_world @ local
-                    if (candidate - pos).length <= 1e-5:
-                        pos = candidate
+                # Preserve the reference multiplication order only when the
+                # authored marker agrees with its constrained world position.
+                local = (obj.matrix_parent_inverse @ obj.matrix_basis).translation
+                pos = marker.parent.evaluated_get(graph).matrix_world @ local
+                delta = (pos - obj.matrix_world.translation).length
+                if not math.isfinite(delta) or delta > 1e-5:
+                    raise RangeError(
+                        f"{marker.name}: evaluated point differs from tool at pose {i}"
+                    )
                 if "point_property" in evt:
                     expected = bpy.data.actions[cfg["clip"]][evt["point_property"]]
                     if (

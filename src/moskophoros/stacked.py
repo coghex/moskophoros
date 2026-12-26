@@ -21,7 +21,7 @@ from moskophoros.capture import blender
 from moskophoros.capture.backend import BackendError
 from moskophoros.usage import UsageError
 
-SCHEMA = "moskophoros.stacked/1"
+SCHEMA = outputs.STACKED_SCHEMA
 
 
 def _digest(data):
@@ -511,6 +511,7 @@ def parser():
 
 def run(argv):
     args = parser().parse_args(argv)
+    print(f"moskophoros: experimental stacked export ({SCHEMA})", file=sys.stderr)
     cfg, reused = _recipe(args)
     if args.attachment and args.attachment.suffix.lower() != ".blend":
         raise UsageError("attachment must be a .blend library")
