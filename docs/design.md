@@ -10,14 +10,17 @@ when a decision changes, with its date.
 
 Decisions below were settled on 2026-09-29 unless marked otherwise.
 
-## Planned stacked export
+## Experimental stacked export
 
 Owner decision 2026-12-26. The [stacked design](stacked-sprite-export-proposal.md)
 extends input for an explicit offline volume mode to binary glTF and
 self-contained Blender sources, including declared attachments. In this mode
 the existing Blender worker may also use bundled `mathutils` for transforms and
 geometry queries. Host Python performs numeric reduction. The directional
-command, worker and contracts below remain unchanged. This is planned work.
+capture contract remains unchanged. The approved merge scope is the explicit
+experimental command in [PR #181](https://github.com/coghex/moskophoros/pull/181).
+The [production plan](stacked-sprite-export-proposal.md#delivery-plan)
+covers later qualification and rollout.
 
 ## Vocabulary
 
@@ -40,13 +43,45 @@ command, worker and contracts below remain unchanged. This is planned work.
 | **artifact** | One file of an export that the manifest lists: a sheet, a per-clip atlas, a frame image or a preview, by kind and channel. Which of them a run writes is set by `export.formats` (see [Export](#export)). |
 | **variant** | The subject with a different prop or palette. Slice 1 has one, `default`. |
 
-The planned stacked mode uses **pose** for a subject at one sample time,
+The experimental stacked mode uses **pose** for a subject at one sample time,
 **voxel** for a three-dimensional grid element, and **slice atlas** for a
 packed set of horizontal layers. The directional terms above stay unchanged.
 
 ## CLI
 
 (V-2)
+
+### Experimental volume command
+
+The opt-in command in PR #181 takes one clip and publishes it offline.
+
+```
+moskophoros --capture-mode stacked (--config <recipe.yaml> | --settings-from <manifest.json>) [--attachment <library.blend>] [--blender <path>] <model.glb|model.blend> --output-dir <dir>
+```
+
+The recipe defines a material and normal volume in model space. The only
+outputs are `material.png`, `normals.png` and `manifest.json` with schema
+`moskophoros.stacked/0`. The owner reserved `/1` for production on 2026-12-26.
+Each run reports its experimental status on standard error. A consumer
+supplies colours, packaging and rendering. Refuse replay or directory
+reuse across capture modes, even for the same subject (status 2).
+The experiment also refuses output over a different stacked schema.
+The mode accepts only its own explicit arguments and ignores user and project
+defaults. See [recipe and input selection](stacked-sprite-export-proposal.md#artist-workflow)
+and [sampling rules](stacked-sprite-export-proposal.md#sampling-and-placement-for-the-proof).
+Replay requires the same model and any attachment. Reject a source mismatch
+as a usage error and changed evaluated geometry as an input error.
+Grid and capture budget overflows use exit code 4.
+
+For native inputs use only trusted, self-contained scenes. Select the meshes
+in order. An animated scene also selects a rig and a clip. The optional
+library supplies one tool for a matching grip and socket. Every selected
+mesh must be evaluated. Realize generated instances first. Only viewport-enabled modifiers
+contribute to the evaluated mesh. Native travel
+checks the rig object only. The experiment does not detect root motion
+authored within pose bones.
+
+### Directional command
 
 ```
 moskophoros [options] <infile.glb> <outfile.png>
@@ -3795,6 +3830,8 @@ pyproject.toml            console script: moskophoros = moskophoros.cli:main
 requirements.lock         exact tested versions
 src/moskophoros/
   cli.py                  options, presets, settings resolution, exit codes
+  stacked.py              experimental recipes, capture jobs, validation and replay
+  volume.py               pure volume fitting, material selection and slice packing
   settings.py             the settings schema table, settings files, layers
   templates.py            output path template grammar
   exportsettings.py       export settings resolved across layers and the view

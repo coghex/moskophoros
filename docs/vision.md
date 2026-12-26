@@ -32,7 +32,7 @@ are not part of it. Characters, creatures, buildings, items and flora all go
 through one pipeline; a static sprite is a one-frame clip. See
 [design §Vocabulary](design.md#vocabulary).
 
-The planned stacked form in V-3 adds poses, voxels and slice atlases.
+The experimental stacked form in V-3 adds poses, voxels and slice atlases.
 
 ### V-2. A conventional, reproducible command-line tool
 
@@ -57,7 +57,7 @@ animations and textures, and is readable without Blender, so a future renderer
 can consume the same files. Blender-only features are baked into keyframes at
 export.
 
-**Planned stacked export, owner decision 2026-12-26.** Moskophoros will
+**Experimental stacked export, owner decision 2026-12-26.** Moskophoros can
 voxelize posed geometry offline for any consumer. Stacks may also take an
 explicit self-contained `.blend` scene and declared attachment libraries.
 Directional export keeps its binary glTF contract. A stack records one

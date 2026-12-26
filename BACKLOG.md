@@ -25,9 +25,13 @@ addresses Claude's first code review on reflection, scene evaluation, driver
 validity, external caches, replay and budgets. Code head
 `efaab729f600c62b406ae573a3d33fd233dd7002` addresses the
 second review's touching faces, socket tracking, material binding and
-instance handling. The
-[evidence](docs/stacked-sprite-proof.md) covers all eight required files
+instance handling. The guide reassessed the stalled reviews. Revision
+`f8f918333e4a4fc6482ff7a058dc6f022e8ca4ae` includes a signed triangle
+sweep, checks on marker constraints and attachment material names,
+the [experimental schema](docs/stacked-sprite-export-proposal.md#d-6-reserve-the-stable-format)
+and additional acceptance fixtures. The [evidence](docs/stacked-sprite-proof.md) covers all eight required files
 and 32 additional files in the stock bake.
-The owner wants the implementation to stop at the pull request for
-independent Claude code review. Native rendering and owner acceptance
-remain open. No consumer handoff yet.
+On 2026-12-26 the owner authorized merging the experiment on approval
+from the existing `mosk-guide` Fable session and green checks. See
+[decision D-5](docs/stacked-sprite-export-proposal.md#d-5-merge-the-experiment-after-independent-review).
+Native rendering, owner visual acceptance and consumer handoff remain open.
