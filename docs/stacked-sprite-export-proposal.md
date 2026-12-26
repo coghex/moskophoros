@@ -1,7 +1,8 @@
 # Offline stacked sprites for any game
 
-**Draft for owner and design review · 2026-12-26.** This replaces the November
-proposal and its single-scene review scope. No stacked command ships today.
+**Direction accepted, production plan under exploration · 2026-12-26.** This replaces the November
+proposal and its single-scene review scope. The [two-clip proof](stacked-sprite-proof.md)
+is experimental. No stacked command ships today.
 The [current design](design.md) and
 [vision](vision.md) continue to govern the directional renderer.
 
@@ -275,10 +276,14 @@ For binary glTF use the selected clip interval. For Blender use
 frames. Sample from start to end with fraction `k/N` for a loop or
 `k/(N-1)` for a one-shot with N > 1. A single pose uses the start. Convert
 Blender frames to seconds by dividing by `scene.render.fps / fps_base`.
+The proof computes `(start + (end - start) * k / steps) / rate` with
+binary64 arithmetic, where steps is the denominator above, at least one.
+Record the resulting source seconds as a reduced fraction before Blender
+rounds the subframe.
 Use the whole frame and fractional subframe when evaluating. As an optional
 override `stacked.playback.times_s` lists exactly N finite, strictly increasing
 absolute source seconds within the interval. A static native scene takes
-its start frame. The walk experiment initially copied six source seconds from
+`scene.frame_start`. The walk experiment initially copied six source seconds from
 the earlier sheet. The counted rule produces the same six doubles exactly.
 Use counted sampling for the final comparison.
 
@@ -287,16 +292,23 @@ resolved value in settings and fingerprint. Default to `TEMPERANCE`. The
 `BLENDER` value is for matching a reference only. Under a scaled armature,
 it can move a bone child by the bone length multiplied by the scale minus
 one. Refuse this compatibility option for bone-parented meshes, including
-those below an intermediate parent, with input status 3 and the node name.
+those below an intermediate parent, at any armature scale. Report input
+status 3 with the object name. The proof accepts point markers only on
+native attachments.
+
 Keep skinned meshes supported. Check horizontal travel from start to end for
-the selected native rig object or each existing glTF root. Refuse travel
+the selected native rig object or each existing glTF root. The proof does
+not detect travel authored inside a native pose bone. Qualify a declared
+root bone with a travelling fixture before extending that guarantee. Refuse travel
 over 0.02 m in the proof. There is no override. The optional `stacked.ground_m`
 is the support plane's Z in metres relative to the pivot. Omission disables
 the surface-band adjustment.
 
 ### Voxelization and data flow
 
-1. **Measure.** Evaluate selected objects in declared order. Triangulate after
+1. **Measure.** Evaluate native objects in declared order, attachment last.
+   For glTF, use selected mesh instances in ascending imported object name
+   order, as in the directional importer. Triangulate after
    deformation and transform into the common basis. Subtract the pivot once.
    Fit a single grid over all poses. With cell dimensions `d`, compute
    `lo = floor(min / d) - margin`, `hi = ceil(max / d) + margin`,
@@ -337,6 +349,13 @@ the surface-band adjustment.
 | `material.png` | Eight-bit grayscale numeric values. Zero is empty. Assign 1 through 255 to the distinct names on evaluated triangles over the whole clip, sorted by Unicode code point (all selected-scene meshes for glTF, listed meshes plus attachments for Blender), including names that win zero voxels. Reject overflow, missing names and ambiguous bindings. |
 | `normals.png` | Red, green and blue encode a posed model-space unit normal with nearest-even rounding of `(n + 1) * 127.5`. Alpha is 255 on occupied cells. Empty and padding cells are all zero in both files. |
 | Optional `ramps.png` | One row per declared material and lighting variant with the row table, width, colour encoding and nearest lookup rule in the manifest. A consumer may generate its own. |
+
+Each pose's geometry digest uses SHA-256 over the following fields in
+measurement order. All numbers use little-endian encoding. Write the vertex
+and triangle counts as unsigned 32-bit integers, then pivot-relative XYZ
+positions as 32-bit floats. For each triangle write three unsigned 32-bit
+vertex indices, an unsigned 32-bit material name byte count and the UTF-8
+name.
 
 For cell `(x,y,z)`, `center = origin + (index + 0.5) * d`. Image rows
 increase with model Y. With grid width `nx`, height `ny`, depth `nz`, slice
@@ -422,11 +441,8 @@ produce a candidate game package without installing it or changing any
 replay. Compare at these boundaries in order.
 
 1. Compare each pose's evaluated geometry digest first. Instrument the
-   scratch reference after evaluation and before voxelization. Hash the
-   little-endian unsigned 32-bit vertex and triangle counts, ordered pivot-
-   relative XYZ positions as 32-bit floats, then each triangle's three
-   unsigned 32-bit vertex indices, unsigned 32-bit material name byte count
-   and UTF-8 name with SHA-256. Record differences even if voxelization
+   scratch reference after evaluation and before voxelization using the
+   manifest's geometry digest. Record differences even if voxelization
    removes them. Match ordered source poses, grid, pivot, occupied cells, material names,
    decoded normal bytes and event points. Compare names before translating
    IDs. In particular, the shovel tip at sample 7, source frame 43, must
