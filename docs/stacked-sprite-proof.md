@@ -1,7 +1,7 @@
 # Offline acolyte comparison
 
 **2026-12-26 · Experimental export, [issue #180](https://github.com/coghex/moskophoros/issues/180).**
-Tested exporter `f8f918333e4a4fc6482ff7a058dc6f022e8ca4ae` on macOS with
+Tested exporter `cf673c7899cf5a895272b6070b134dccf4964b4c` on macOS with
 Python 3.14.8, NumPy 2.5.3, Pillow 12.3.0 and the
 [supported Blender](design.md#supported-blender-version). Reference inputs
 and the original bake are identified in the
@@ -14,6 +14,9 @@ The supplementary comparison below covers the remaining 32.
 Both the exporter and comparison adapter used the provisional
 `moskophoros.stacked/0` schema. The adapter checked the schema before
 packaging. The format decision did not change any consumer files.
+The comparison ran after the fix for a surface split exactly at a
+column centre. Both row and column fixtures reproduced a hollow box
+before the fix and passed with the revised bounds.
 
 ## Walk and equipped shovel
 
