@@ -254,6 +254,13 @@ scene.collection.children.link(lib)
 for item in (obj,obj["grip"],tip):
     lib.objects.link(item)
 bpy.ops.wm.save_as_mainfile(filepath=str(folder/"piece.blend"))
+constraint=tip.constraints.new("LIMIT_LOCATION")
+constraint.owner_space="LOCAL"
+constraint.use_min_x=True
+constraint.min_x=1.0
+bpy.ops.wm.save_as_mainfile(filepath=str(folder/"constrained.blend"))
+obj.data.materials[0].name="Base"
+bpy.ops.wm.save_as_mainfile(filepath=str(folder/"collision.blend"))
 """
     subprocess.run(
         [
@@ -292,13 +299,13 @@ bpy.ops.wm.save_as_mainfile(filepath=str(folder/"piece.blend"))
     )
     out = tmp_path / "bake"
 
-    def run(model="body.blend"):
+    def run(model="body.blend", tool="piece.blend"):
         return command(
             tmp_path / model,
             recipe(tmp_path, **opts),
             out,
             "--attachment",
-            str(tmp_path / "piece.blend"),
+            str(tmp_path / tool),
         )
 
     assert run() == 0
@@ -316,9 +323,19 @@ bpy.ops.wm.save_as_mainfile(filepath=str(folder/"piece.blend"))
             in capsys.readouterr().err
         )
         assert before == (out / "manifest.json").read_bytes()
+    assert run(tool="collision.blend") == 3
+    assert "ambiguous attachment material 'Base'" in capsys.readouterr().err
+    assert run(tool="constrained.blend") == 3
+    assert "disagrees with action" in capsys.readouterr().err
+    assert before == (out / "manifest.json").read_bytes()
     opts["events"][0]["sample"] = 0
     assert run() == 3
     assert (out / "manifest.json").read_bytes() == before
+    opts["events"][0]["sample"] = 1
+    del opts["events"][0]["point_property"]
+    assert run(tool="constrained.blend") == 0
+    (event,) = json.loads((out / "manifest.json").read_bytes())["events"]
+    assert event["point_m"] == pytest.approx([1, -0.5, 1.25])
 
 
 @pytest.mark.parametrize("sign", [1, -1])
@@ -391,7 +408,18 @@ def test_ambiguous_material_names(tmp_path, capsys):
     assert "ambiguous material name 'Cloth'" in capsys.readouterr().err
 
 
-def test_touching_solids_leave_a_gap_empty(tmp_path):
+@pytest.mark.parametrize(
+    ("inner_bottom", "inner_top", "filled"),
+    [
+        (0.5, 1.0, 10),  # touching
+        (0.1, 0.5, 5),  # flush tops
+        (0.0, 0.4, 5),  # flush bottoms
+        (0.499995, 1.0, 10),  # 5 micrometres of overlap
+        (0.500005, 1.0, 10),  # 5 micrometres of separation
+    ],
+)
+def test_stacked_solids_leave_a_gap_empty(tmp_path, inner_bottom, inner_top, filled):
+    """Exercise the centre column on shared face diagonals as well as off-edge rays."""
     writer = GlbWriter()
     mat = writer.material()
     writer.document["materials"][mat]["name"] = "Clay"
@@ -404,12 +432,9 @@ def test_touching_solids_leave_a_gap_empty(tmp_path):
         (1, 5, 7, 3),
     ]
     points = []
-    for bottom in (0, 0.5, 1.5):
+    for bottom, top in [(0, 0.5), (inner_bottom, inner_top), (1.5, 2.0)]:
         corners = [
-            (x, y, z)
-            for x in (0, 0.5)
-            for y in (bottom, bottom + 0.5)
-            for z in (-0.5, 0)
+            (x, y, z) for x in (0, 0.5) for y in (bottom, top) for z in (-0.5, 0)
         ]
         points.extend(corners[i] for a, b, c, d in sides for i in (a, b, c, a, c, d))
     writer.scene([writer.node(mesh=writer.mesh(points, material=mat))])
@@ -418,5 +443,5 @@ def test_touching_solids_leave_a_gap_empty(tmp_path):
     out = tmp_path / "out"
     assert command(writer.write(tmp_path), conf, out) == 0
     ids = np.array(Image.open(out / "material.png")).reshape(20, 5, 5)
-    assert np.all(ids[:10]) and np.all(ids[15:])
-    assert not np.any(ids[11:14])
+    assert np.all(ids[:filled]) and np.all(ids[15:])
+    assert not np.any(ids[filled + 1 : 14])

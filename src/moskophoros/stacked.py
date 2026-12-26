@@ -478,17 +478,39 @@ def _build(args, cfg, sources, found, root, replay):
     return images, (json.dumps(desc, indent=2, allow_nan=False) + "\n").encode()
 
 
+def parser():
+    command = argparse.ArgumentParser(
+        prog="moskophoros",
+        allow_abbrev=False,
+        description="Bake one clip into material and normal slice atlases and "
+        "a replayable manifest. Experimental. Only open trusted Blender files.",
+    )
+    command.add_argument("--capture-mode", choices=["stacked"], required=True)
+    command.add_argument("model", type=Path, help="self-contained .glb or .blend input")
+    command.add_argument(
+        "--attachment", type=Path, help="separate .blend tool library for a native rig"
+    )
+    command.add_argument("--blender", help="path to the Blender executable")
+    group = command.add_mutually_exclusive_group(required=True)
+    group.add_argument(
+        "--config", type=Path, help="explicit version 1 stacked YAML recipe"
+    )
+    group.add_argument(
+        "--settings-from",
+        type=Path,
+        help="replay a stacked manifest with the original inputs",
+    )
+    command.add_argument(
+        "--output-dir",
+        required=True,
+        type=Path,
+        help="destination directory for this subject",
+    )
+    return command
+
+
 def run(argv):
-    parser = argparse.ArgumentParser(prog="moskophoros", allow_abbrev=False)
-    parser.add_argument("--capture-mode", choices=["stacked"], required=True)
-    parser.add_argument("model", type=Path)
-    parser.add_argument("--attachment", type=Path)
-    parser.add_argument("--blender")
-    group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--config", type=Path)
-    group.add_argument("--settings-from", type=Path)
-    parser.add_argument("--output-dir", required=True, type=Path)
-    args = parser.parse_args(argv)
+    args = parser().parse_args(argv)
     cfg, reused = _recipe(args)
     if args.attachment and args.attachment.suffix.lower() != ".blend":
         raise UsageError("attachment must be a .blend library")

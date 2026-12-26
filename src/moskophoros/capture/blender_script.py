@@ -3744,11 +3744,23 @@ def _stack_attach(scene, path, settings):
         or mount.parent_bone not in mount.parent.pose.bones
     ):
         raise RangeError("socket needs a bone-parented mount")
+    existing = set(bpy.data.materials)
     with bpy.data.libraries.load(path, link=False) as (source, dest):
+        authored = set(source.materials)
         name = settings["collection"]
         if name not in source.collections:
             raise RangeError(f"missing collection {name}")
         dest.collections = [name]
+    # Appending can silently turn an authored name into e.g. Steel.001.
+    # Blender's weak reference stores the original two-byte ID type and name.
+    for material in bpy.data.materials:
+        if material in existing:
+            continue
+        origin = material.library_weak_reference
+        if origin is None or origin.id_name[2:] not in authored:
+            raise RangeError(f"cannot verify attachment material {material.name!r}")
+        if material.name != origin.id_name[2:]:
+            raise RangeError(f"ambiguous attachment material {origin.id_name[2:]!r}")
     (collection,) = dest.collections
     scene.collection.children.link(collection)
     (tool,) = (item for item in collection.all_objects if item.type == "MESH")
@@ -3997,34 +4009,81 @@ def _stack_exterior(tree, points, pitch, counts):
     return samples, min(24, len(hits))
 
 
-def _stack_cells(tree, grid, ground):
+def _stack_crossings(points, faces, grid):
+    """Rasterize oriented triangles at column centres, retaining every crossing.
+
+    The half-open edge rule assigns a shared edge to one triangle. Distinct
+    surfaces remain separate, even if their heights are identical. Keep just
+    one row of intersections and bound the projected work before scanning.
+    """
+    nx, ny, _ = grid["size"]
+    dx, dy, _ = grid["spacing"]
+    x0, y0, _ = grid["origin"]
+
+    def span(a, b, c, origin, pitch, limit):
+        first = math.ceil((min(a, b, c) - origin) / pitch - 0.5)
+        last = math.floor((max(a, b, c) - origin) / pitch - 0.5)
+        return range(max(0, first), min(limit, last + 1))
+
+    def edge(a, b, x, y):
+        # Using differences from the sample gives opposite values when
+        # the endpoints are exchanged, including on a shared diagonal.
+        return (a.x - x) * (b.y - y) - (b.x - x) * (a.y - y)
+
+    def inside(value, a, b):
+        return value > 0 or (value == 0 and (a.y < b.y or (a.y == b.y and a.x > b.x)))
+
+    starts = {}
+    budget = 8_000_000
+    for ia, ib, ic in faces:
+        a, b, c = points[ia], points[ib], points[ic]
+        area = edge(a, b, c.x, c.y)
+        if not area:
+            continue
+        cols = span(a.x, b.x, c.x, x0, dx, nx)
+        rows = span(a.y, b.y, c.y, y0, dy, ny)
+        if not cols or not rows:
+            continue
+        budget -= len(cols) * len(rows)
+        if budget < 0:
+            raise StackBudgetError("projected triangle budget exceeded")
+        if area < 0:
+            b, c = c, b
+        starts.setdefault(rows.start, []).append(
+            (rows.stop, cols, a, b, c, 1 if area < 0 else -1)
+        )
+
+    active = []
+    for row in range(ny):
+        y = y0 + (row + 0.5) * dy
+        active = [f for f in active if f[0] > row]
+        active.extend(starts.pop(row, ()))
+        crossings = {}
+        for _, cols, a, b, c, sign in active:
+            for col in cols:
+                x = x0 + (col + 0.5) * dx
+                u = edge(b, c, x, y)
+                v = edge(c, a, x, y)
+                w = edge(a, b, x, y)
+                if inside(u, b, c) and inside(v, c, a) and inside(w, a, b):
+                    z = (a.z * u + b.z * v + c.z * w) / (u + v + w)
+                    events = crossings.setdefault(col, [])
+                    if len(events) >= 65536:
+                        raise StackBudgetError("too many crossings in one column")
+                    events.append((z, sign))
+        yield crossings
+
+
+def _stack_cells(tree, grid, ground, points, faces):
     nx, ny, nz = grid["size"]
     dx, dy, dz = grid["spacing"]
     x0, y0, z0 = grid["origin"]
     band = 0.5 * math.sqrt(dx * dx + dy * dy + dz * dz)
-    for row in range(ny):
+    for row, crossings in enumerate(_stack_crossings(points, faces, grid)):
         y = y0 + (row + 0.5) * dy
         for col in range(nx):
             x = x0 + (col + 0.5) * dx
-            cursor = z0 - dz
-            events = []
-            crossings = 0
-            while True:
-                hit, normal, _, _ = tree.ray_cast((x, y, cursor), (0, 0, 1))
-                if hit is None:
-                    break
-                # A top and bottom touching in the same plane cancel.
-                # ray_cast returns only one of them before the cursor advances.
-                opposed = any(
-                    normal.dot(other) < -0.999999
-                    for _, other, _, _ in tree.find_nearest_range(hit, 1e-6)
-                )
-                if not opposed:
-                    events.append((hit.z, 1 if normal.z < 0 else -1))
-                crossings += 1
-                if hit.z + 1e-5 <= cursor or crossings > 65536:
-                    raise RangeError("non-advancing or excessive ray intersections")
-                cursor = hit.z + 1e-5
+            events = sorted(crossings.get(col, ()))
             event = winding = 0
             for k in range(nz):
                 z = z0 + (k + 0.5) * dz
@@ -4077,7 +4136,7 @@ def _write_stack_pose(path, points, faces, names, grid, ground, materials):
                 )
             )
         occupied = 0
-        for index, centre, face in _stack_cells(tree, grid, ground):
+        for index, centre, face in _stack_cells(tree, grid, ground, points, faces):
             if width:
                 pairs = [v for _, f, d in samples.find_n(centre, width) for v in (f, d)]
                 stream.write(record.pack(index, *pairs))
@@ -4141,8 +4200,15 @@ def _stack_capture(job):
             event = dict(name=evt["name"], sample=i)
             if marker:
                 obj = marker.evaluated_get(graph)
-                local = (obj.matrix_parent_inverse @ obj.matrix_basis).translation
-                pos = marker.parent.evaluated_get(graph).matrix_world @ local
+                pos = obj.matrix_world.translation
+                if not obj.constraints:
+                    # Preserve the original multiplication order for plain
+                    # child markers. A constrained point needs the evaluated
+                    # world transform, which includes the constraint stack.
+                    local = (obj.matrix_parent_inverse @ obj.matrix_basis).translation
+                    candidate = marker.parent.evaluated_get(graph).matrix_world @ local
+                    if (candidate - pos).length <= 1e-5:
+                        pos = candidate
                 if "point_property" in evt:
                     expected = bpy.data.actions[cfg["clip"]][evt["point_property"]]
                     if (

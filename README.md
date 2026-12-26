@@ -8,6 +8,8 @@ direction into a single sheet, with a JSON file describing each frame.
 It is a general tool for game art, not tied to any one game. Views are
 configurable: top-down, side or isometric, with 1, 2, 4 or 8 directions.
 
+For offline model-space volumes, see [experimental stacked export](#experimental-stacked-export).
+
 ## Usage
 
 ```
@@ -330,6 +332,10 @@ moskophoros --capture-mode stacked --settings-from sample/manifest.json object.g
 For animated models, name the clip and choose a frame count and playback rate.
 Native files need an ordered `meshes` selection and animated scenes also need a
 `rig`. Use only trusted inputs. Automatic script execution is disabled.
+Realize instances before exporting. Material names must be unambiguous
+across the model and attachment library. The native travel check measures
+the rig object and cannot detect motion authored inside a root bone.
+Run `moskophoros --capture-mode stacked --help` for the available options.
 The [stacked design](docs/stacked-sprite-export-proposal.md#artist-workflow)
 has an attachment example and describes the limitations of the first proof.
 

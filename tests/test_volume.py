@@ -81,7 +81,7 @@ def test_bad_recipes(change):
         stacked.validate(copy.deepcopy(BASE) | change, ".glb", False)
 
 
-def test_config_precedes_model_io(tmp_path):
+def test_config_precedes_model_io(tmp_path, capsys):
     cfg = tmp_path / "bad.yaml"
     cfg.write_text(json.dumps(dict(version=1, stacked=BASE, view="iso")))
     assert (
@@ -98,6 +98,8 @@ def test_config_precedes_model_io(tmp_path):
         )
         == 2
     )
+
+    assert "--capture-mode" in capsys.readouterr().err
 
 
 def test_cross_mode_output_is_rejected_both_ways(tmp_path):
