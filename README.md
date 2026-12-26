@@ -8,6 +8,8 @@ direction into a single sheet, with a JSON file describing each frame.
 It is a general tool for game art, not tied to any one game. Views are
 configurable: top-down, side or isometric, with 1, 2, 4 or 8 directions.
 
+For offline model-space volumes, see [experimental stacked export](#experimental-stacked-export).
+
 ## Usage
 
 ```
@@ -298,6 +300,50 @@ The full contract, covering every option, the sheet and JSON formats, the
 exit codes and how scale and the ground point are chosen, is in
 [docs/design.md](docs/design.md). The goals and long-term direction are in
 [docs/vision.md](docs/vision.md).
+
+## Experimental stacked export
+
+The explicit stacked mode bakes a pose into horizontal slices of a volume.
+The player can choose a camera and apply lighting later. The export contains
+`material.png`, `normals.png` and `manifest.json`. The experimental manifest uses
+`moskophoros.stacked/0`. Reserve `/1` for production. Rebuild earlier
+drafts from the recipe in a fresh directory. The consumer supplies
+colours and the runtime package.
+
+Use a self-contained binary glTF model with named, opaque materials or a
+trusted native Blender scene. Each invocation takes one clip and a separate
+output directory. Create the parent folder first. This mode reads an explicit
+recipe or replay manifest and ignores implicit user settings.
+
+```yaml
+version: 1
+capture_mode: stacked
+stacked:
+  clip: static
+  cell_m: [0.05, 0.05, 0.05]
+  playback: {frames: 1, fps: 1, loop: false}
+```
+
+Save the recipe as `object.yaml` for a model with no animation.
+
+```sh
+moskophoros --capture-mode stacked --config object.yaml object.glb --output-dir sample
+moskophoros --capture-mode stacked --settings-from sample/manifest.json object.glb --output-dir replay
+```
+
+For animated models, name the clip and choose a frame count and playback rate.
+Native files need an ordered `meshes` selection and animated scenes also need a
+`rig`. Use only trusted inputs. Automatic script execution is disabled.
+The tested scope covers synthetic fixtures, a binary glTF walk and a
+native equipped action. Blender evaluates viewport geometry. Modifiers
+enabled only for rendering are omitted. Arbitrary rigs, simulations,
+transparency and external dependencies are unqualified.
+Realize instances before exporting. Material names must be unambiguous
+across the model and attachment library. The native travel check measures
+the rig object and cannot detect motion authored inside a root bone.
+Run `moskophoros --capture-mode stacked --help` for the available options.
+The [stacked design](docs/stacked-sprite-export-proposal.md#artist-workflow)
+has an attachment example and describes the limitations of the first proof.
 
 ## Requirements
 

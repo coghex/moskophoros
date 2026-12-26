@@ -329,3 +329,34 @@ def test_cubic_channels_of_a_bone_and_a_bone_parented_box(found, tmp_path, scale
     for t, bounds in measured.items():
         got = (bounds.left, bounds.right, bounds.up, bounds.down)
         assert got == pytest.approx(cubic_bounds(t), abs=TOLERANCE_M), t
+
+
+def test_stack_compatibility_rejects_bone_children(tmp_path, capsys):
+    from moskophoros import cli
+
+    model = rig(tmp_path, 3)
+    config = tmp_path / "compat.yaml"
+    config.write_text("""version: 1
+stacked:
+  clip: kick
+  bone_heuristic: BLENDER
+  cell_m: [0.1, 0.1, 0.1]
+  playback: {frames: 2, fps: 4, loop: false}
+""")
+    out = tmp_path / "stack"
+    assert (
+        cli.run(
+            [
+                "--capture-mode",
+                "stacked",
+                str(model),
+                "--config",
+                str(config),
+                "--output-dir",
+                str(out),
+            ]
+        )
+        == 3
+    )
+    assert "bone-parented" in capsys.readouterr().err
+    assert not out.exists()

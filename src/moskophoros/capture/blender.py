@@ -160,6 +160,13 @@ def command(blender, job_path):
     ]
 
 
+def run_volume(blender, job_path):
+    """Native scenes must never enable Blender's automatic Python execution."""
+    argv = command(blender, job_path)
+    argv.insert(argv.index("--python-exit-code"), "--disable-autoexec")
+    return _run(argv, cwd=job_path.parent)
+
+
 def run_phase(blender, workspace, job):
     """Run `job` in its own phase directory inside `workspace`.
 

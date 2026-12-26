@@ -21,6 +21,8 @@ from types import MappingProxyType
 from moskophoros import export, sampling, templates, views
 from moskophoros.usage import UsageError
 
+STACKED_SCHEMA = "moskophoros.stacked/0"
+
 # The kinds and channels of an output, as the manifest names them.
 SHEET, ATLAS, FRAME, PREVIEW, MANIFEST = (
     "sheet",

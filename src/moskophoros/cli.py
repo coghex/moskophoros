@@ -1264,6 +1264,19 @@ def run(argv: Sequence[str]) -> int:
     """
     try:
         try:
+            options_only = argv[: argv.index("--")] if "--" in argv else argv
+            if (
+                "--capture-mode" in options_only
+                or "--capture-mode=stacked" in options_only
+            ):
+                from moskophoros import stacked
+
+                try:
+                    return stacked.run(argv)
+                except usage.UsageError as error:
+                    stacked.parser().print_usage(sys.stderr)
+                    _report("error", str(error))
+                    return USAGE_ERROR
             options = resolve_settings(parse_args(argv))
         except SystemExit as exit:
             # Usage errors are already reported; --help exits 0.
@@ -2097,6 +2110,8 @@ def _build_parser():
         prog=PROG,
         usage=USAGE,
         description="Render an animated .glb model into a pixel-art sprite sheet.",
+        epilog="For experimental offline volume export from .glb or .blend, "
+        "run moskophoros --capture-mode stacked --help.",
         allow_abbrev=False,
     )
     parser.add_argument(
