@@ -469,3 +469,31 @@ def test_glb_rejects_horizontal_root_travel(tmp_path, capsys):
     cfg = recipe(tmp_path, clip="move", playback=dict(frames=2, fps=2, loop=True))
     assert command(writer.write(tmp_path), cfg, tmp_path / "out") == 3
     assert "travels horizontally" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_box_split_on_sample_centre_has_no_holes(tmp_path, axis):
+    """A T-junction on the top must not drop the centre column's exit."""
+    writer = GlbWriter()
+    mat = writer.material()
+    writer.document["materials"][mat]["name"] = "Stone"
+    # Work in model space. Convert Z-up to glTF when emitting vertices.
+    points = []
+
+    def quad(a, b, c, d):
+        points.extend((x, z, -y) for x, y, z in (a, b, c, a, c, d))
+
+    base = [(0, 0, 0), (0.5, 0, 0), (0.5, 0.5, 0), (0, 0.5, 0)]
+    quad(*reversed(base))
+    for a, b in zip(base, base[1:] + base[:1], strict=True):
+        quad(a, b, (*b[:2], 1), (*a[:2], 1))
+    for low, high in [(0, 0.25), (0.25, 0.5)]:
+        x0, x1 = (low, high) if axis == "x" else (0, 0.5)
+        y0, y1 = (low, high) if axis == "y" else (0, 0.5)
+        quad((x0, y0, 1), (x1, y0, 1), (x1, y1, 1), (x0, y1, 1))
+    writer.scene([writer.node(mesh=writer.mesh(points, material=mat))])
+    out = tmp_path / "out"
+    cfg = recipe(tmp_path, atlas={"columns": 1})
+    assert command(writer.write(tmp_path), cfg, out) == 0
+    ids = np.array(Image.open(out / "material.png")).reshape(12, 7, 7)
+    assert np.all(ids[1:11, 1:6, 1:6])

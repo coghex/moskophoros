@@ -4020,10 +4020,16 @@ def _stack_crossings(points, faces, grid):
     dx, dy, _ = grid["spacing"]
     x0, y0, _ = grid["origin"]
 
-    def span(a, b, c, origin, pitch, limit):
-        first = math.ceil((min(a, b, c) - origin) / pitch - 0.5)
-        last = math.floor((max(a, b, c) - origin) / pitch - 0.5)
-        return range(max(0, first), min(limit, last + 1))
+    # Inverting the centre formula with division can round an exact edge
+    # past its column. Search the very same samples used in the edge tests.
+    xs = [x0 + (i + 0.5) * dx for i in range(nx)]
+    ys = [y0 + (i + 0.5) * dy for i in range(ny)]
+
+    def span(centres, a, b, c):
+        return range(
+            bisect.bisect_left(centres, min(a, b, c)),
+            bisect.bisect_right(centres, max(a, b, c)),
+        )
 
     def edge(a, b, x, y):
         # Using differences from the sample gives opposite values when
@@ -4040,8 +4046,8 @@ def _stack_crossings(points, faces, grid):
         area = edge(a, b, c.x, c.y)
         if not area:
             continue
-        cols = span(a.x, b.x, c.x, x0, dx, nx)
-        rows = span(a.y, b.y, c.y, y0, dy, ny)
+        cols = span(xs, a.x, b.x, c.x)
+        rows = span(ys, a.y, b.y, c.y)
         if not cols or not rows:
             continue
         budget -= len(cols) * len(rows)
@@ -4054,14 +4060,13 @@ def _stack_crossings(points, faces, grid):
         )
 
     active = []
-    for row in range(ny):
-        y = y0 + (row + 0.5) * dy
+    for row, y in enumerate(ys):
         active = [f for f in active if f[0] > row]
         active.extend(starts.pop(row, ()))
         crossings = {}
         for _, cols, a, b, c, sign in active:
             for col in cols:
-                x = x0 + (col + 0.5) * dx
+                x = xs[col]
                 u = edge(b, c, x, y)
                 v = edge(c, a, x, y)
                 w = edge(a, b, x, y)
