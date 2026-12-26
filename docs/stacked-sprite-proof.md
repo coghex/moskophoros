@@ -1,7 +1,7 @@
 # Offline acolyte comparison
 
 **2026-12-26 · Experimental export, [issue #180](https://github.com/coghex/moskophoros/issues/180).**
-Tested exporter `efaab729f600c62b406ae573a3d33fd233dd7002` on macOS with
+Tested exporter `f8f918333e4a4fc6482ff7a058dc6f022e8ca4ae` on macOS with
 Python 3.14.8, NumPy 2.5.3, Pillow 12.3.0 and the
 [supported Blender](design.md#supported-blender-version). Reference inputs
 and the original bake are identified in the
@@ -11,7 +11,12 @@ and the original bake are identified in the
 byte.** The required walk and shovel proof accounts for eight of those files.
 The supplementary comparison below covers the remaining 32.
 
+Both the exporter and comparison adapter used the provisional
+`moskophoros.stacked/0` schema. The adapter checked the schema before
+packaging. The format decision did not change any consumer files.
+
 ## Walk and equipped shovel
+
 Moskophoros evaluated the models, applied the attachment, voxelized each
 pose and wrote the material and normal images and a generic manifest.
 An external adapter copied those two images unchanged, built the colour

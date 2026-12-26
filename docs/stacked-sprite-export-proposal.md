@@ -2,7 +2,9 @@
 
 **Direction accepted, production plan under exploration · 2026-12-26.** This replaces the November
 proposal and its single-scene review scope. The [two-clip proof](stacked-sprite-proof.md)
-is experimental. No stacked command ships today.
+is the scope of [experimental PR #181](https://github.com/coghex/moskophoros/pull/181).
+See the [command contract](design.md#experimental-volume-command) for that
+revision. The nine review units below describe further production work.
 The [current design](design.md) and
 [vision](vision.md) continue to govern the directional renderer.
 
@@ -62,6 +64,36 @@ The first release must demonstrate both clips before the consumer handoff.
 
 Owner, 2026-12-26. Permit Blender's bundled `mathutils` inside the existing
 worker for stacked geometry queries and transforms. Keep NumPy on the host.
+
+### D-5. Merge the experiment after independent review
+
+Owner, 2026-12-26. The existing `mosk-guide` Fable session reviews the
+implementation. The manager may merge PR #181 once that session approves
+the exact revision and required checks pass. This supersedes the earlier
+stop at a draft. The experiment leaves production rollout and consumer
+integration separate.
+
+### D-6. Reserve the stable format
+
+Owner, 2026-12-26. Use `moskophoros.stacked/0` for the experiment.
+Reserve `moskophoros.stacked/1` for a future production contract.
+An early private build wrote a draft with the latter ID. Rebuild those
+stacks from recipes into fresh directories. Do not relabel old manifests.
+
+## Experimental limits
+
+The experiment completes none of STACK-1 through STACK-9. Those units
+will harden or replace the corresponding parts. The qualified paths are
+the synthetic fixtures, a six-pose binary glTF walk and a twelve-pose
+native swing with an attached tool. Eight other stock clips have
+supplementary comparisons. See [the proof](stacked-sprite-proof.md).
+
+Use trusted self-contained inputs, unique named materials, realized
+geometry and a rig with a single compatible action slot. The experiment
+uses Blender's evaluated viewport geometry. Render-only modifiers are
+omitted. Arbitrary modifier stacks, simulations, bone-level native root
+motion, transparency and external dependencies are unqualified. Lighting,
+ramps, installed packages and runtime rendering remain consumer work.
 
 ## Verified current state
 
@@ -190,7 +222,12 @@ For a native action, use the active scene, the named rig and action, and
 require a single compatible slot. The ordered mesh list excludes rig widgets.
 One declared library supplies a single unparented identity mesh in the named
 collection. Its grip and point properties reference child markers. The grip
-frame and socket frame must compare equal as Blender matrices in mount coordinates for this first proof.
+frame and socket frame must compare equal as Blender matrices in mount
+coordinates. Check the evaluated world transforms at every sample. Compare
+the parent-and-local product for each event marker to the evaluated
+world position. Refuse a discrepancy over 0.00001 m with status 3,
+the marker and the pose. Otherwise use the product for reproducibility. Reject a material renamed on append because its authored
+name collides with an existing name.
 Reject misalignment instead of guessing a correction. The socket is a child
 of a bone-parented mount. The recipe names action properties for checking the
 event index, source frame and pivot-independent world point (0.00001 m
@@ -315,7 +352,12 @@ the surface-band adjustment.
    `origin = lo * d` and `size = hi - lo` componentwise. Also allow a fixed
    grid shared by variants or stages. Overflow fails without resizing.
 2. **Capture.** At each pose sweep vertical columns upward, using winding to
-   count closed interiors. Test thin surfaces over the projected half-width
+   count closed interiors. In the experiment rasterize oriented triangles
+   at each column centre, assigning a shared edge to just one triangle by
+   a half-open edge rule. Accumulate all signed crossings, even at identical
+   heights. Bound the projected triangle rectangles to eight million column
+   tests per pose and the crossing list to 65,536 entries per column.
+   Test thin surfaces over the projected half-width
    of a cell along the nearest face normal. The reference uses a 0.00001 m
    ray advance and 0.000001 m distance tolerance. An optional support plane
    prevents surface thickening beneath resting geometry. In the reference,
@@ -345,7 +387,7 @@ the surface-band adjustment.
 
 | File | Proposed contract |
 |---|---|
-| `manifest.json` | `moskophoros.stacked/1`. Source roles and content digests, resolved recipe including the glTF bone profile where applicable, per-pose geometry digests, tool and algorithm versions, fingerprint, axes, pivot, grid, pose addresses, playback, events, ordered materials, packing, encoding, file dimensions and digests. |
+| `manifest.json` | `moskophoros.stacked/0` in the experiment. The planned production format reserves `moskophoros.stacked/1`. Source roles and content digests, resolved recipe including the glTF bone profile where applicable, per-pose geometry digests, tool and algorithm versions, fingerprint, axes, pivot, grid, pose addresses, playback, events, ordered materials, packing, encoding, file dimensions and digests. |
 | `material.png` | Eight-bit grayscale numeric values. Zero is empty. Assign 1 through 255 to the distinct names on evaluated triangles over the whole clip, sorted by Unicode code point (all selected-scene meshes for glTF, listed meshes plus attachments for Blender), including names that win zero voxels. Reject overflow, missing names and ambiguous bindings. |
 | `normals.png` | Red, green and blue encode a posed model-space unit normal with nearest-even rounding of `(n + 1) * 127.5`. Alpha is 255 on occupied cells. Empty and padding cells are all zero in both files. |
 | Optional `ramps.png` | One row per declared material and lighting variant with the row table, width, colour encoding and nearest lookup rule in the manifest. A consumer may generate its own. |

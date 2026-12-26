@@ -129,8 +129,8 @@ anything newer than the date below.
 0. **Offline stacked sprites** ([plan](docs/stacked-sprite-export-proposal.md),
    [proof](docs/stacked-sprite-proof.md), [review status](BACKLOG.md)).
    The owner approved both input formats and offline voxelization here.
-   The two reference clips are an experiment. Stop at the pull request
-   for independent review. The owner judges playback before handoff.
+   The owner authorized merging the experiment after independent Fable
+   approval and green checks. The owner judges playback before handoff.
    The directional pipeline remains available.
    - **CUBICSPLINE supported range** (owner, 2026-11-01/02; design §Input
      contract): positions and bind offsets within 256 m, tangents and values
