@@ -22,7 +22,10 @@ and [pull request #181](https://github.com/coghex/moskophoros/pull/181),
 opened at `c506183cdf5f39ae939318f3fd6629799976168f`.
 The implementation at `2587c0b0cf9e58e5f7d59a56d0fe7f5c9ef2179d`
 addresses Claude's first code review on reflection, scene evaluation, driver
-validity, external caches, replay and budgets. The
+validity, external caches, replay and budgets. Code head
+`efaab729f600c62b406ae573a3d33fd233dd7002` addresses the
+second review's touching faces, socket tracking, material binding and
+instance handling. The
 [evidence](docs/stacked-sprite-proof.md) covers all eight required files
 and 32 additional files in the stock bake.
 The owner wants the implementation to stop at the pull request for
